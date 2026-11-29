@@ -9,6 +9,7 @@ import { getUstawienia } from "@/lib/tax";
 import type { Approval } from "@/lib/driver-approval";
 import type { FleetCommand } from "@/lib/fleet-commands";
 import type { SaveStatus } from "@/hooks/useWorkspace";
+import type { RafalCalendar } from "@/hooks/useRafalCalendar";
 import { KosztyTab } from "../tabs/KosztyTab";
 import { PreviewDriver } from "../admin-preview/PreviewDriver";
 import { Payroll } from "../admin-preview/FleetPanel";
@@ -31,10 +32,11 @@ type Props = {
   updateWorkspace: (updater: (data: WorkspaceData) => WorkspaceData) => void;
   save: (command: FleetCommand | Approval) => Promise<boolean>;
   savePending: () => void;
+  calendar: RafalCalendar;
   focus?: string | null;
   onCompany: () => void;
 };
-export function DriverWorkspace({ data, month, driver, view, onView, token, userName, status, busy, updateMonth, updateWorkspace, save, savePending, focus, onCompany }: Props) {
+export function DriverWorkspace({ data, month, driver, view, onView, token, userName, status, busy, updateMonth, updateWorkspace, save, savePending, calendar, focus, onCompany }: Props) {
   const all = data.miesiace[month] ?? domyslneDaneMiesiaca(month);
   const settings = getUstawienia(data);
   const vehicles = driverVehicleHistory(data, driver);
@@ -112,7 +114,7 @@ export function DriverWorkspace({ data, month, driver, view, onView, token, user
       />}
     </div>}
     </fieldset>
-    {view === "wyplata" && driver === "rafal" && <RafalWorkCalendar key={`${token}-${month}`} month={month} dane={all} token={token} save={save} busy={busy} status={status} />}
+    {view === "wyplata" && driver === "rafal" && <RafalWorkCalendar key={`${token}-${month}`} month={month} dane={all} calendar={calendar} busy={busy} status={status} />}
   </section>;
 }
 

@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useWorkspace } from "@/hooks/useWorkspace";
+import { useRafalCalendar } from "@/hooks/useRafalCalendar";
 import { AppHeader } from "./AppHeader";
 import { TabName } from "./TabSwitch";
 import { PodsumowanieTab } from "./tabs/PodsumowanieTab";
@@ -125,8 +126,13 @@ interface Props {
   isAdmin?: boolean;
 }
 
-export function WorkspaceView({ token, initialUserName, isAdmin = false }: Props) {
+export function WorkspaceView(props: Props) {
+  return <WorkspaceSession key={props.token} {...props} />;
+}
+
+function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
   const { data, loading, loadFailed, saveStatus, saveError, fleetBusy, saveFleet, savePending, updateMiesiac, updateWorkspace, updateNotatki, updateUstawienia } = useWorkspace(token);
+  const calendar = useRafalCalendar(token, isAdmin && !loading && !loadFailed, data, fleetBusy, saveStatus, saveFleet);
   const [location, setLocation] = useState<AdminLocation>(() => readAdminLocation(""));
   const [classic, setClassic] = useState(false);
   const useMenu = isAdmin && !classic;
@@ -367,7 +373,7 @@ export function WorkspaceView({ token, initialUserName, isAdmin = false }: Props
                 <DriverSwitcher location={location} onChange={choose} />
                 <div className="min-w-0 space-y-4">
                   <DriverWorkspace key={location.driver} data={data} month={aktywnyMiesiac} driver={location.driver} view={location.view} onView={view => choose({ ...location, view })}
-                    token={token} userName={userName ?? ""} status={saveStatus} busy={fleetBusy} save={saveFleet} savePending={savePending}
+                    token={token} userName={userName ?? ""} status={saveStatus} busy={fleetBusy} save={saveFleet} savePending={savePending} calendar={calendar}
                     updateMonth={handleUpdateMiesiac} updateWorkspace={updateWorkspace} focus={focusZgloszenie}
                     onCompany={() => choose({ ...location, area: "firma", tab: "zarobek", driver: undefined })} />
                 {monthLocked && <p className="text-sm text-amber-brand">Miesiąc zamknięty. Odblokowanie jest dostępne w podsumowaniu firmy.</p>}

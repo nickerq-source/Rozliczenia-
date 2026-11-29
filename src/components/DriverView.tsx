@@ -38,7 +38,7 @@ import {
   replaceVars,
 } from "@/lib/driver-translations";
 import { useAppBackLayer, useSwipeNavigation } from "@/lib/mobile-navigation";
-import { getDefaultMonth } from "@/lib/dates";
+import { getDefaultMonth, ROK } from "@/lib/dates";
 
 interface DzienRozbicie {
   postojowe?: boolean;
@@ -134,8 +134,8 @@ export function DriverView({ name, driver }: { name: string; driver: DriverId })
       setError(false);
       // Domyślnie otwórz aktualny miesiąc (jeśli jest na liście), inaczej pierwszy z wypłatą
       setOtwarty((prev) => {
-        if (prev !== null) return prev;
         const list = json.miesiace as Pick<MiesiacWyplata, "miesiac" | "wynagrodzenie">[];
+        if (prev !== null && list.some(m => m.miesiac === prev)) return prev;
         const biezacy = getDefaultMonth();
         if (list.some((m) => m.miesiac === biezacy)) return biezacy;
         const first = list.find((m) => m.wynagrodzenie > 0);
@@ -176,7 +176,7 @@ export function DriverView({ name, driver }: { name: string; driver: DriverId })
 
   useAppBackLayer(categoryBackDepth > 0, "driver-category-history", cofnijKategorie, 10);
   useAppBackLayer(
-    kategoria === "wyplata" && otwarty !== null,
+    driver === "zenia" && kategoria === "wyplata" && otwarty !== null,
     "driver-month-details",
     () => {
       setOtwarty(null);
@@ -345,11 +345,20 @@ export function DriverView({ name, driver }: { name: string; driver: DriverId })
                 <div className="flex items-center gap-2 text-dim text-sm py-8 justify-center">
                   <IconLoader size={16} /> {t.payout.loading}
                 </div>
+              ) : driver === "rafal" ? (
+                <>
+                  {!!miesiace.length && <label className="flex items-center justify-between gap-3 text-sm text-dim">
+                    {language === "pl" ? "Miesiąc wypłaty" : "Месяц выплаты"}
+                    <select className="min-h-11 rounded-lg border border-line bg-input px-3 text-ink"
+                      value={otwarty ?? ""} onChange={e => setOtwarty(Number(e.target.value))}>
+                      {miesiace.map(m => <option key={m.miesiac} value={m.miesiac}>{driverMonthName(language, m.miesiac)} {ROK}</option>)}
+                    </select>
+                  </label>}
+                  {miesiace.map(m => m.miesiac === otwarty && "payrollNet" in m
+                    ? <RafalCard key={m.miesiac} m={m} lang={language} reload={load} /> : null)}
+                </>
               ) : (
-                miesiace.map((m) => "payrollNet" in m ? (
-                  <RafalCard key={m.miesiac} m={m} lang={language} open={otwarty === m.miesiac}
-                    toggle={() => setOtwarty(p => p === m.miesiac ? null : m.miesiac)} reload={load} />
-                ) : (
+                miesiace.map((m) => "payrollNet" in m ? null : (
                   <MiesiacKarta
                     key={m.miesiac}
                     m={m}
@@ -896,14 +905,13 @@ function DzienWiersz({
   );
 }
 
-function RafalCard({ m, lang, open, toggle, reload }: { m: ReturnType<typeof rafalPayrollMonth>; lang: DriverLanguage;
-  open: boolean; toggle: () => void; reload: () => void }) {
+function RafalCard({ m, lang, reload }: { m: ReturnType<typeof rafalPayrollMonth>; lang: DriverLanguage; reload: () => void }) {
   const t = driverTexts(lang);
   return <Card>
-    <button className="flex w-full items-center justify-between py-2" onClick={toggle} aria-expanded={open}>
-      <strong>{driverMonthName(lang, m.miesiac)} 2026</strong><strong>{formatZl(m.doWyplaty)}</strong>
-    </button>
-    {open && <div className="space-y-2">
+    <div className="flex w-full items-center justify-between py-2">
+      <h2 className="font-bold">{driverMonthName(lang, m.miesiac)} {ROK}</h2><strong>{formatZl(m.doWyplaty)}</strong>
+    </div>
+    <div className="space-y-2">
       <p>{lang === "pl" ? "Z kalendarza" : "По календарю"}: {formatZl(m.sumaDniowek)}</p>
       <p>{lang === "pl" ? "Lista płac netto" : "По ведомости нетто"}: {formatZl(m.payrollNet)}
         {m.estimated && (lang === "pl" ? " (szacunek)" : " (оценка)")}</p>
@@ -912,6 +920,6 @@ function RafalCard({ m, lang, open, toggle, reload }: { m: ReturnType<typeof raf
       <a className="block text-amber-brand underline" href={`/api/payroll-pdf/${m.miesiac}`}>{t.payout.downloadPdf}</a>
       {m.dni.map(day => <DzienWiersz key={day.data} d={day} miesiac={m.miesiac} lang={lang} readonly={m.zamkniety}
         zgloszenie={m.zgloszenia.find(z => z.dzien === day.data)} onZmiana={reload} />)}
-    </div>}
+    </div>
   </Card>;
 }

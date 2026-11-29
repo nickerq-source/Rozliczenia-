@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { PayrollCloseout, PayrollLine, SaveDaysButton } from "./PayrollCloseout";
 import type { SaveStatus } from "@/hooks/useWorkspace";
 import type { DaneMiesiaca, MiesiącId } from "@/lib/types";
 import { fleetDayNet, rafalMonthCost, RAFAL_KOLKO, RAFAL_POSTOJOWE, type FleetDay } from "@/lib/fleet";
-import { validateFleetDay, type FleetCommand } from "@/lib/fleet-commands";
-import { calendarDraftConflicts, mergeCalendarDrafts, restoreCalendarDrafts, sameCalendarDay, type CalendarDrafts } from "@/lib/rafal-calendar";
+import { validateFleetDay } from "@/lib/fleet-commands";
+import { calendarDraftConflicts, mergeCalendarDrafts } from "@/lib/rafal-calendar";
+import type { RafalCalendar } from "@/hooks/useRafalCalendar";
 import { PayrollCalendar } from "./PayrollCalendar";
 import { IconNotes, IconX } from "../ui/icons";
 
@@ -17,20 +18,16 @@ const statuses: [FleetDay["status"], string, string][] = [
 const emptyDay = (date: string): FleetDay => ({ date, status: "praca", courses: 0, ordersNet: null, leaveNet: null, note: "" });
 const money = (value: string) => value === "" ? null : Number(value.replace(",", "."));
 
-export function RafalWorkCalendar({ month, dane, token, busy, save, status }: {
-  month: MiesiącId; dane: DaneMiesiaca; token: string; busy: boolean;
-  save: (command: FleetCommand) => Promise<boolean>; status: SaveStatus;
+export function RafalWorkCalendar({ month, dane, busy, calendar, status }: {
+  month: MiesiącId; dane: DaneMiesiaca; busy: boolean; calendar: RafalCalendar; status: SaveStatus;
 }) {
   const formId = useId();
-  const [drafts, setDrafts] = useState<CalendarDrafts>({});
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState("");
-  const [storageError, setStorageError] = useState("");
+  const { ready, storageError } = calendar;
+  const entry = calendar.entries[month];
+  const drafts = entry?.drafts ?? {};
+  const error = entry?.error;
   const [notes, setNotes] = useState<Record<string, boolean>>({});
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
-  const initial = useRef(dane.rafal?.days ?? []);
-  const storageKey = `papitrans:rafal-calendar:${token}:${month}`;
+  const saving = calendar.savingMonth === month;
   const saved = dane.rafal?.days ?? [];
   const pending = Object.keys(drafts).length;
   const conflicts = calendarDraftConflicts(drafts, saved);
@@ -38,59 +35,17 @@ export function RafalWorkCalendar({ month, dane, token, busy, save, status }: {
   const validDays = displayed.filter(day => { try { validateFleetDay(day, month); return true; } catch { return false; } });
   const invalidDays = displayed.length !== validDays.length;
   const cost = rafalMonthCost(month, { rafal: { ...dane.rafal, days: validDays } });
-  const disabled = !ready || saving || busy || !!dane.zamkniety?.locked;
+  const disabled = !ready || (busy && !saving) || status === "conflict" || !!dane.zamkniety?.locked;
   const conflictText = conflicts.length ? `Dni zmieniono w innym zapisie: ${conflicts.join(", ")}. Odrzuć szkic i sprawdź zapisane dane przed ponowną edycją.` : "";
 
-  useEffect(() => {
-    try {
-      const raw = sessionStorage.getItem(storageKey);
-      if (raw) setDrafts(restoreCalendarDrafts(raw, month, initial.current));
-    } catch { setStorageError("Nie udało się przywrócić lokalnego szkicu dni. Sprawdź zapisane dane."); }
-    setReady(true);
-  }, [storageKey, month]);
-  useEffect(() => {
-    if (!ready) return;
-    try {
-      if (pending) sessionStorage.setItem(storageKey, JSON.stringify(drafts));
-      else sessionStorage.removeItem(storageKey);
-    } catch { setStorageError("Przeglądarka nie zachowuje szkicu. Zapisz zmiany przed opuszczeniem miesiąca."); }
-  }, [drafts, pending, ready, storageKey]);
-  useEffect(() => {
-    if (!pending) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [pending]);
-
   function change(date: string, patch: Partial<FleetDay>) {
-    setError("");
-    setDrafts(previous => {
-      const base = previous[date] ? previous[date].base : saved.find(day => day.date === date) ?? null;
-      const value = { ...(previous[date]?.value ?? base ?? emptyDay(date)), ...patch };
-      const next = { ...previous, [date]: { base, value } };
-      if (sameCalendarDay(base, value)) delete next[date];
-      return next;
-    });
+    calendar.change(month, { ...(drafts[date]?.value ?? saved.find(day => day.date === date) ?? emptyDay(date)), ...patch });
   }
-  async function submit() {
-    if (disabled || savingRef.current || !pending || conflicts.length || status === "conflict") return;
-    setError("");
-    const changed = Object.values(drafts).map(draft => draft.value);
-    try { for (const day of changed) validateFleetDay(day, month); }
-    catch (err) { setError(err instanceof Error ? err.message : "Sprawdź wpisane dni."); return; }
-    savingRef.current = true; setSaving(true);
-    try {
-      if (await save({ kind: "days", month, days: changed })) {
-        setDrafts({});
-        try { sessionStorage.removeItem(storageKey); } catch { /* In-memory state is still cleared after confirmed save. */ }
-      } else setError("Nie zapisano dni. Wpisane wartości pozostają w szkicu. Sprawdź komunikat zapisu i spróbuj ponownie.");
-    } catch { setError("Nie udało się zapisać dni. Wpisane wartości pozostają w szkicu."); }
-    finally { savingRef.current = false; setSaving(false); }
-  }
-  const saveButton = <SaveDaysButton form={formId} disabled={disabled || !pending || !!conflicts.length || status === "conflict"} />;
+  const saveDisabled = disabled || busy || !pending || !!conflicts.length;
+  const saveButton = <SaveDaysButton form={formId} disabled={saveDisabled} />;
   const row = (label: string, value: number) => <PayrollLine label={label} value={value} />;
 
-  return <form id={formId} className="space-y-4" onSubmit={e => { e.preventDefault(); void submit(); }} aria-label="Dni i wypłata Rafała">
+  return <form id={formId} className="space-y-4" onSubmit={e => { e.preventDefault(); void calendar.submit(month); }} aria-label="Dni i wypłata Rafała">
     <a className="block text-sm text-amber-brand underline" href={`/api/payroll-pdf/${month}?driver=rafal`}>Pobierz PDF wypłaty Rafała</a>
     {(dane.rafal?.zgloszenia ?? []).filter(z => z.status === "zgloszony").map(z =>
       <p key={z.id} className="pv-notice">Zgłoszenie {z.dzien}: {z.kolkaSystem} → {z.kolkaProponowane ?? "?"} kółek. {z.uwaga}</p>)}
@@ -122,10 +77,11 @@ export function RafalWorkCalendar({ month, dane, token, busy, save, status }: {
       }}
     />
     <div className="admin-preview driver-embedded">
-    <PayrollCloseout person="Rafała" month={month} form={formId} disabled={disabled || !pending || !!conflicts.length || status === "conflict"}
+    <PayrollCloseout person="Rafała" month={month} form={formId} disabled={saveDisabled}
       state={dane.zamkniety?.locked ? "locked" : status === "conflict" || conflicts.length ? "conflict" : saving ? "saving" : error ? "error" : pending ? "dirty" : status}
-      message={!ready ? "Wczytywanie dni…" : pending && !error && !conflicts.length && !saving && !dane.zamkniety?.locked && status !== "conflict" ? `Niezapisane dni: ${pending}` : undefined}
-      extraAction={pending > 0 && <button type="button" title="Odrzuć niezapisane zmiany" aria-label="Odrzuć niezapisane zmiany" disabled={!ready || saving || busy} onClick={() => { if (window.confirm("Odrzucić niezapisane dni Rafała? Zapisane dane pozostaną bez zmian.")) { setDrafts({}); setError(""); } }}><IconX size={20} /></button>}>
+      message={!ready ? "Wczytywanie dni…" : pending && !error && !conflicts.length && !saving && !dane.zamkniety?.locked && status !== "conflict"
+        ? entry?.due == null ? `Odzyskany szkic. Niezapisane dni: ${pending}. Sprawdź i zapisz.` : "Oczekiwanie na automatyczny zapis…" : undefined}
+      extraAction={pending > 0 && <button type="button" title="Odrzuć niezapisane zmiany" aria-label="Odrzuć niezapisane zmiany" disabled={!ready || busy} onClick={() => { if (window.confirm("Odrzucić niezapisane dni Rafała? Zapisane dane pozostaną bez zmian.")) calendar.discard(month); }}><IconX size={20} /></button>}>
       {pending > 0 && <p className="pv-notice">Podgląd z niezapisanymi dniami</p>}
       {row("Zarobione z dni i kursów", cost.calculated)}
       {row("Oficjalna część · netto z umowy", cost.payrollNet)}

@@ -120,7 +120,11 @@ Statuses: work, work plus orders, paid leave, standby, off. Course rate remains
 90 PLN net, standby 50 PLN, and leave/order amounts stay explicit. Each day has
 an expandable comment. No changes to Zenia's calendar, payroll rates or tax model.
 
-`Zapisz dni` submits only edited dates as one `kind: days` fleet command. The
+Both admins' edits autosave after 500 ms without further typing. The queue
+belongs to the workspace, so changing the driver, tab or month does not cancel
+the write. Further edits made during a request are sent after it is acknowledged.
+`Zapisz dni` remains available for immediate save, retry or a recovered draft.
+Only edited dates are submitted in a `kind: days` fleet command. The
 server validates the entire batch before applying any part, rejects duplicates
 and wrong-month dates, and reuses existing admin/RLS/revision/closed-month checks.
 One audit event stores before/after maps for the touched dates. Undo restores
@@ -142,6 +146,13 @@ restored on return/reload, and cleared only on confirmed save or confirmed disca
 A changed saved day blocks restoration-overwrite until the user discards the old
 draft. A recovery copy matching already-saved values is dropped as acknowledged.
 Invalid numeric drafts cannot crash financial previews or bypass server validation.
+After a reload, a recovered draft awaits review rather than silently overwriting
+the server. No financial record is written just by opening the calendar.
+
+On Rafał's driver account, the payout screen opens the current reporting month
+and renders only that month's statement. Other available months remain in a
+single selector. Refreshing payroll after a day confirmation keeps the selection;
+a fresh visit defaults to the current month again.
 
 Recovery: use the existing confirmed history undo to revert the last batch.
 For UI-only rollback, use `/admin/flota` with the current backend. Do not deploy
