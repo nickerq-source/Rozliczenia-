@@ -1,5 +1,6 @@
 import type { FakturaWeek, MiesiącId, WorkspaceData } from "./types";
 import type { FleetDay, FleetHistoryEntry, RafalPayroll, RafalPayrollSettings } from "./fleet";
+import { rafalOrderTotal } from "./fleet";
 import { sharedInvoiceDrivers, matchesInvoiceDriver } from "./driver-identity";
 import { domyslneDaneMiesiaca } from "./business-logic";
 import { findWorkspaceInvoiceConflict, invoiceImportError, invoiceSourceRows, recalculateInvoiceImport, savedInvoicePreview, saveInvoicePreview, type InvoicePreview } from "./invoice-import";
@@ -24,6 +25,10 @@ export function validateFleetDay(day: FleetDay, month: number) {
   ensure(["praca", "praca_zlecenia", "urlop", "postojowe", "wolne"].includes(day.status), "Nieprawidłowy status dnia.");
   ensure(Number.isInteger(day.courses) && day.courses >= 0 && day.courses <= 100, "Liczba kursów musi wynosić od 0 do 100.");
   ensure((day.ordersNet === null || cash(day.ordersNet)) && (day.leaveNet === null || cash(day.leaveNet)) && text(day.note), "Sprawdź kwoty i komentarz dnia.");
+  if (day.orderBreakdown !== undefined) {
+    const total = rafalOrderTotal(day.orderBreakdown);
+    ensure(total !== null && total === day.ordersNet, "Sprawdź liczbę zleceń, stawkę za zlecenie i ich sumę.");
+  }
 }
 
 export function validatePayroll(p: RafalPayroll) {

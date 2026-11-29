@@ -3,7 +3,10 @@
 import { useRef, useState, type ReactNode } from "react";
 import type { DaneMiesiaca, MiesiącId, UstawieniaPodatkowe } from "@/lib/types";
 import { DRIVER_PARTS, PREVIEW_DRIVERS, previewDayNet, previewDriverEntries, type PreviewDay, type PreviewDriverId, type PreviewLocation, type PreviewSection } from "@/lib/admin-preview";
-import { czyTankowanieWliczane, formatZl, parseNum, obliczWynagrodzenie, obliczWynikMiesiaca } from "@/lib/business-logic";
+import { czyTankowanieWliczane, formatDayOrders, formatZl, parseNum, obliczWynagrodzenie, obliczWynikMiesiaca } from "@/lib/business-logic";
+import { RafalOrderFields } from "../admin/RafalOrderFields";
+import { rafalDayStatus } from "@/lib/fleet";
+import { validateFleetDay } from "@/lib/fleet-commands";
 import { getDniMiesiaca, nazwaSkrotDnia, isSobota, isNiedziela } from "@/lib/dates";
 import { maKolka, typDniaMeta } from "@/lib/day-type";
 import { rozbijWpis } from "@/lib/tax";
@@ -94,6 +97,7 @@ export function PreviewDriver({ driver, part, onPart, month, dane, months, avail
         if (!days.includes(editing.date) || !Number.isInteger(editing.courses) || editing.courses < 0 || editing.courses > 100 || !validAmount(editing.ordersNet) || !validAmount(editing.leaveNet)) {
           setError("Sprawdź datę miesiąca, liczbę kursów (0–100) i nieujemne kwoty."); return;
         }
+        try { validateFleetDay(editing, month); } catch (err) { setError(err instanceof Error ? err.message : "Sprawdź dane dnia."); return; }
         if (live) { if (!await live.saveDay(editing)) return; }
         else onDrafts([...drafts.filter(d => d.date !== editing.date), { ...editing }].sort((a, b) => a.date.localeCompare(b.date)));
         setEditing(null);
@@ -101,9 +105,9 @@ export function PreviewDriver({ driver, part, onPart, month, dane, months, avail
         <h2>{live ? "Dzień Rafała" : "Dzień Rafała · wpis testowy"}</h2>
         <div className="pv-fields">
           <label>Data<input type="date" value={editing.date} min={days[0]} max={days.at(-1)} required onChange={e => setEditing({ ...editing, date: e.target.value })} /></label>
-          <label>Status<select aria-label="Status dnia" value={editing.status} onChange={e => setEditing({ ...editing, status: e.target.value as PreviewDay["status"] })}>{Object.entries(statuses).map(([id, status]) => <option key={id} value={id}>{status.label}</option>)}</select></label>
+          <label>Status<select aria-label="Status dnia" value={editing.status} onChange={e => setEditing(rafalDayStatus(editing, e.target.value as PreviewDay["status"]))}>{Object.entries(statuses).map(([id, status]) => <option key={id} value={id}>{status.label}</option>)}</select></label>
           {editing.status.startsWith("praca") && <label>Kursy · 90 zł netto<input type="number" min="0" max="100" step="1" required value={editing.courses} onChange={e => setEditing({ ...editing, courses: Number(e.target.value) })} /></label>}
-          {editing.status === "praca_zlecenia" && <label>Zlecenia · kwota netto<input inputMode="decimal" type="number" min="0" max="1000000" step="0.01" value={editing.ordersNet ?? ""} onChange={e => setEditing({ ...editing, ordersNet: amount(e.target.value) })} /></label>}
+          {editing.status === "praca_zlecenia" && <RafalOrderFields key={editing.date} day={editing} onChange={patch => setEditing({ ...editing, ...patch })} />}
           {editing.status === "urlop" && <label>Urlop · netto z listy płac<input inputMode="decimal" type="number" min="0" max="1000000" step="0.01" value={editing.leaveNet ?? ""} onChange={e => setEditing({ ...editing, leaveNet: amount(e.target.value) })} /></label>}
         </div>
         {editing.status === "postojowe" && <p>Postojowe: 50 zł netto. Do uzgodnienia z listą płac.</p>}
@@ -130,7 +134,7 @@ export function PreviewDriver({ driver, part, onPart, month, dane, months, avail
             <th scope="row">{isTrial ? <button aria-label={`Edytuj dzień ${date}`} onClick={() => openEditor(trial ?? { date, status: "praca", courses: 0, ordersNet: null, leaveNet: null, note: "" })}>{label}</button> : exists ? <button aria-label={`Szczegóły dnia ${date}`} onClick={() => { setSelectedDate(date); requestAnimationFrame(() => dayDetails.current?.scrollIntoView({ block: "center" })); }}>{label}</button> : label}</th>
             <td>{exists && meta ? <abbr title={meta.label}>{meta.short}</abbr> : <span className="pv-muted">Brak wpisu</span>}</td>
             <td>{exists ? isTrial ? trial!.status.startsWith("praca") ? trial!.courses : "—" : maKolka(legacy.dayType) ? legacy.kolka : "—" : "—"}</td>
-            <td>{net !== null ? formatZl(net) : exists ? "Brak kwoty" : "—"}</td>
+            <td>{net !== null ? formatZl(net) : exists ? "Brak kwoty" : "—"}{isTrial && trial?.status === "praca_zlecenia" && <small className="block">{formatDayOrders(trial.orderBreakdown?.count ?? 0, trial.orderBreakdown?.rate ?? 0, trial.ordersNet ?? 0)}</small>}</td>
           </tr>;
         })}</tbody>
       </table>

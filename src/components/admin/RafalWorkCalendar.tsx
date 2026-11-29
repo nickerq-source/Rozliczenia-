@@ -4,11 +4,12 @@ import { useId, useState } from "react";
 import { PayrollCloseout, PayrollLine, SaveDaysButton } from "./PayrollCloseout";
 import type { SaveStatus } from "@/hooks/useWorkspace";
 import type { DaneMiesiaca, MiesiącId } from "@/lib/types";
-import { fleetDayNet, rafalMonthCost, RAFAL_KOLKO, RAFAL_POSTOJOWE, type FleetDay } from "@/lib/fleet";
+import { fleetDayNet, rafalDayStatus, rafalMonthCost, RAFAL_KOLKO, RAFAL_POSTOJOWE, type FleetDay } from "@/lib/fleet";
 import { validateFleetDay } from "@/lib/fleet-commands";
 import { calendarDraftConflicts, mergeCalendarDrafts } from "@/lib/rafal-calendar";
 import type { RafalCalendar } from "@/hooks/useRafalCalendar";
 import { PayrollCalendar } from "./PayrollCalendar";
+import { RafalOrderFields } from "./RafalOrderFields";
 import { IconNotes, IconX } from "../ui/icons";
 
 const statuses: [FleetDay["status"], string, string][] = [
@@ -65,11 +66,11 @@ export function RafalWorkCalendar({ month, dane, busy, calendar, status }: {
         const noteOpen = notes[date] ?? !!day.note;
         return {
           amount, active: (amount ?? 0) > 0, missingAmount: !!entry, marked: !!drafts[date],
-          status: <select aria-label={`Status ${date}`} title={statuses.find(([id]) => id === entry?.status)?.[2] ?? "Typ dnia"} data-status={entry?.status} value={entry?.status ?? ""} onChange={e => change(date, { status: e.target.value as FleetDay["status"] })}><option value="" disabled>Brak wpisu</option>{statuses.map(([id, short, label]) => <option key={id} value={id}>{entry?.status === id ? short : `${short} · ${label}`}</option>)}</select>,
+          status: <select aria-label={`Status ${date}`} title={statuses.find(([id]) => id === entry?.status)?.[2] ?? "Typ dnia"} data-status={entry?.status} value={entry?.status ?? ""} onChange={e => calendar.change(month, rafalDayStatus(day, e.target.value as FleetDay["status"]))}><option value="" disabled>Brak wpisu</option>{statuses.map(([id, short, label]) => <option key={id} value={id}>{entry?.status === id ? short : `${short} · ${label}`}</option>)}</select>,
           courses: working ? <input aria-label={`Kursy ${date}`} type="number" inputMode="numeric" min="0" max="100" step="1" placeholder="0" value={day.courses || ""} onChange={e => change(date, { courses: Number(e.target.value) })} /> : <span className="rf-day-off" data-status={day.status}>{statuses.find(([id]) => id === day.status)?.[1]}</span>,
           amountAction: <button type="button" className="rf-note-button" aria-label={`Komentarz ${date}`} title={`Komentarz ${date}`} aria-expanded={noteOpen} onClick={() => setNotes(prev => ({ ...prev, [date]: !noteOpen }))}><IconNotes size={16} /></button>,
           extra: (day.status === "praca_zlecenia" || day.status === "urlop" || noteOpen) && <>
-            {day.status === "praca_zlecenia" && <label>Zlecenia netto (zł)<input aria-label={`Zlecenia ${date}`} inputMode="decimal" type="number" min="0" max="10000000" step="0.01" value={day.ordersNet ?? ""} onChange={e => change(date, { ordersNet: money(e.target.value) })} /></label>}
+            {day.status === "praca_zlecenia" && <RafalOrderFields day={day} onChange={patch => change(date, patch)} />}
             {day.status === "urlop" && <label>Urlop netto z listy płac (zł)<input aria-label={`Urlop ${date}`} inputMode="decimal" type="number" min="0" max="10000000" step="0.01" value={day.leaveNet ?? ""} onChange={e => change(date, { leaveNet: money(e.target.value) })} /></label>}
             {noteOpen && <label>Komentarz<textarea aria-label={`Treść komentarza ${date}`} maxLength={1000} value={day.note} onChange={e => change(date, { note: e.target.value })} /></label>}
           </>,

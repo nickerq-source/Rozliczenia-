@@ -12,6 +12,33 @@ const day = (date, courses = 2, extra = {}) => ({ date, status: 'praca', courses
 let seq = 0;
 const apply = (data, command) => applyFleetCommand(data, command, 'Test admin', `calendar-${++seq}`, '2026-11-17T16:00:00Z').data;
 
+test('order breakdown survives save; same total with different breakdown is a real change', () => {
+  const { rafalPayrollMonth } = require('../src/lib/driver-payroll.ts');
+  const { formatDayOrders } = require('../src/lib/business-logic.ts');
+  const { rafalOrderTotal } = require('../src/lib/fleet.ts');
+  const source = structuredClone(previewFixture);
+  const legacy = day('2026-11-03', 1, { status: 'praca_zlecenia', ordersNet: 80 });
+  const view = d => rafalPayrollMonth(11, { rafal: { days: [d] } }, 'test').dni[0];
+  assert.deepEqual([view(legacy).zlecenia, view(legacy).kwotaZlecen, view(legacy).dniowka], [0, 80, 170]);
+  assert.equal(view(legacy).dayVersion, '["praca_zlecenia",1,80,null,170]');
+  assert.equal(formatDayOrders(0, 0, 80), 'zlec.: 80 zł');
+  const value = { ...legacy, orderBreakdown: { count: 2, rate: 40 } };
+  const saved = apply(source, { kind: 'days', month: 11, days: [value] });
+  const dto = rafalPayrollMonth(11, JSON.parse(JSON.stringify(saved.miesiace[11])), 'test').dni[0];
+  assert.deepEqual([dto.zlecenia, dto.stawkaZlecenia, dto.kwotaZlecen, dto.dniowka], [2, 40, 80, 170]);
+  const changed = { ...value, orderBreakdown: { count: 4, rate: 20 } };
+  assert.notEqual(view(changed).dayVersion, dto.dayVersion);
+  assert.deepEqual(calendarDraftConflicts({ [value.date]: { base: legacy, value } }, [changed]), [value.date]);
+  assert.equal(view({ ...value, status: 'praca' }).kwotaZlecen, 0);
+  assert.equal(rafalOrderTotal({ count: 3, rate: 26.75 }), 80.25);
+  const partial = { ...value, orderBreakdown: { count: 2, rate: null }, ordersNet: null };
+  const drafts = { [value.date]: { base: value, value: partial } };
+  assert.deepEqual(restoreCalendarDrafts(JSON.stringify(drafts), 11, [value]), drafts);
+  for (const invalid of [partial, { ...value, ordersNet: 160 }, ...[{ count: -1, rate: 40 }, { count: 2.5, rate: 32 }, { count: 2, rate: 40.002 }].map(orderBreakdown => ({ ...value, orderBreakdown }))]) {
+    assert.throws(() => apply(source, { kind: 'day', month: 11, day: invalid }), /zleceń/);
+  }
+});
+
 test('full month saves atomically with one audit event, without touching Zenia, invoices or other months', () => {
   const source = structuredClone(previewFixture);
   const days = getDniMiesiaca(11).map(date => day(date));

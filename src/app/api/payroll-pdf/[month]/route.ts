@@ -5,7 +5,7 @@ import { PDFDocument, rgb, PDFFont } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { getBoundSessionProfile, isDriverKey } from "@/lib/driver-binding-server";
 import { getAdminSupabase } from "@/lib/supabase-admin";
-import { obliczWynagrodzenie, sumaObciazen, liczDniWgTypu, parseNum, formatZl } from "@/lib/business-logic";
+import { obliczWynagrodzenie, sumaObciazen, liczDniWgTypu, parseNum, formatDayOrders, formatZl } from "@/lib/business-logic";
 import { DRIVER_NAMES } from "@/lib/admin-navigation";
 import { rafalPayrollMonth } from "@/lib/driver-payroll";
 import { obliczWyplatePoPotraceniach } from "@/lib/employee-costs";
@@ -77,8 +77,11 @@ export async function GET(req: NextRequest, { params }: Params) {
     line("Dopłata ponad listę: " + formatZl(month.additionalPayout));
     line("Do wypłaty: " + formatZl(month.doWyplaty), 14);
     if (month.incomplete) line("Niepełne dane rozliczenia.");
-    for (const day of month.dni) line(day.data + "  " + (day.postojowe ? "postojowe" : TYP_DNIA_LABEL[day.dayType])
-      + "  ·  kółka: " + day.kolka + "  ·  " + (day.incomplete ? "brak kwoty" : formatZl(day.dniowka)), 10);
+    for (const day of month.dni) {
+      const orders = formatDayOrders(day.zlecenia, day.stawkaZlecenia, day.kwotaZlecen);
+      line([day.data + "  " + (day.postojowe ? "postojowe" : TYP_DNIA_LABEL[day.dayType]),
+        "kółka: " + day.kolka, orders, day.incomplete ? "brak kwoty" : formatZl(day.dniowka)].filter(Boolean).join("  ·  "), 10);
+    }
     return new NextResponse(Buffer.from(await pdf.save()), { headers: {
       "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="wyplata-rafal-2026-${miesiac}.pdf"`, "Cache-Control": "private, no-store",
     } });

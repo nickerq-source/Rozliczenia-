@@ -50,6 +50,10 @@ export function formatZlCaly(kwota: number): string {
   return formatZl(kwota);
 }
 
+export function formatDayOrders(count: number, rate: number, total: number, unit = "zlec."): string {
+  return count > 0 ? `${count} ${unit} × ${formatZlCaly(rate)}` : total > 0 ? `${unit}: ${formatZlCaly(total)}` : "";
+}
+
 // ─── DNIÓWKA ──────────────────────────────────────────────────────────────────
 
 /** Stawka za dzień urlopu (płatny, nie przerywa ciągłości). */

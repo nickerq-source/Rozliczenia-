@@ -5,7 +5,8 @@ export type CalendarDrafts = Record<string, { base: FleetDay | null; value: Flee
 export function sameCalendarDay(a: FleetDay | null | undefined, b: FleetDay | null | undefined): boolean {
   if (!a || !b) return !a && !b;
   return a.date === b.date && a.status === b.status && a.courses === b.courses
-    && a.ordersNet === b.ordersNet && a.leaveNet === b.leaveNet && a.note === b.note;
+    && a.ordersNet === b.ordersNet && a.orderBreakdown?.count === b.orderBreakdown?.count
+    && a.orderBreakdown?.rate === b.orderBreakdown?.rate && a.leaveNet === b.leaveNet && a.note === b.note;
 }
 export function calendarDraftConflicts(drafts: CalendarDrafts, saved: FleetDay[]): string[] {
   return Object.entries(drafts).filter(([date, draft]) => {
@@ -28,7 +29,9 @@ export function restoreCalendarDrafts(raw: string, month: number, saved: FleetDa
     // Keep unfinished numeric edits recoverable; full financial validation happens on save.
     if (!draft.value || typeof draft.value.courses !== "number" || !Number.isFinite(draft.value.courses)
       || ![draft.value.ordersNet, draft.value.leaveNet].every(value => value === null || typeof value === "number" && Number.isFinite(value))) throw new Error("Nieprawidłowe pola szkicu.");
-    validateFleetDay({ ...draft.value, courses: 0, ordersNet: null, leaveNet: null }, month);
+    const parts = draft.value.orderBreakdown;
+    if (parts !== undefined && (!parts || ![parts.count, parts.rate].every(v => v === null || Number.isFinite(v)))) throw new Error("Nieprawidłowy szkic zleceń.");
+    validateFleetDay({ ...draft.value, courses: 0, ordersNet: null, orderBreakdown: undefined, leaveNet: null }, month);
     if (draft.base !== null) validateFleetDay(draft.base, month);
     if (draft.value.date !== date || draft.base && draft.base.date !== date) throw new Error("Niezgodna data szkicu.");
     if (!sameCalendarDay(draft.value, saved.find(day => day.date === date))) drafts[date] = draft;

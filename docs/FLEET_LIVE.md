@@ -212,6 +212,19 @@ Implementation: `src/lib/logistyk-rafal.ts`, `src/lib/logistyk.ts`,
 `src/components/tabs/ZleceniaTab.tsx`, `src/components/admin-preview/AdminPreview.tsx`.
 Regression tests: `tests/logistyk-rafal-profit.test.cjs`.
 
+### Rafal: daily orders on the payslip
+
+For a work-plus-orders day the admin may enter a count and a unit rate, or a
+single total. An explicit split is stored alongside the validated aggregate;
+the payout still adds the aggregate exactly once. Older days with only a total
+keep that amount and their existing confirmation version. The driver's day and
+payroll PDF show the count and rate only when recorded. No database migration.
+
+- Calendar and panels: `src/components/admin/RafalOrderFields.tsx`, `src/components/admin/RafalWorkCalendar.tsx`, `src/components/admin-preview/PreviewDriver.tsx`, `src/components/DriverView.tsx`.
+- Calculation, validation and drafts: `src/lib/fleet.ts`, `src/lib/fleet-commands.ts`, `src/lib/rafal-calendar.ts`, `src/lib/business-logic.ts`.
+- Driver payroll and PDF: `src/lib/driver-payroll.ts`, `src/app/api/payroll-pdf/[month]/route.ts`.
+- Tests: `tests/rafal-calendar.test.cjs`, `scripts/test-admin-workspace-ui.cjs --rafal-orders-only` (autosave, reload, driver view at 320, 390 and 1280 px).
+
 Regression coverage: full-month atomic save, one audit event, surgical undo,
 validation failure without partial writes, closed months, month/driver isolation,
 all statuses and missing amounts, recovery/conflicting drafts, net pay split and

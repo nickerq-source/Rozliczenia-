@@ -8,6 +8,7 @@ export interface FleetDay {
   status: "praca" | "praca_zlecenia" | "urlop" | "postojowe" | "wolne";
   courses: number;
   ordersNet: number | null;
+  orderBreakdown?: { count: number | null; rate: number | null };
   leaveNet: number | null;
   note: string;
 }
@@ -48,6 +49,19 @@ export interface FleetHistoryEntry {
 }
 export const RAFAL_KOLKO = 90;
 export const RAFAL_POSTOJOWE = 50;
+
+/** Keep the historical aggregate readable; a split is recorded only when explicitly entered. */
+export function rafalOrderTotal(parts: FleetDay["orderBreakdown"]): number | null {
+  if (!parts || parts.count === null || parts.rate === null || !Number.isSafeInteger(parts.count) || parts.count < 1 ||
+    !Number.isFinite(parts.rate) || parts.rate < 0 || Math.abs(parts.rate * 100 - Math.round(parts.rate * 100)) > 0.000001) return null;
+  const cents = parts.count * Math.round(parts.rate * 100);
+  return Number.isSafeInteger(cents) && cents <= 1000000000 ? cents / 100 : null;
+}
+
+export function rafalDayStatus(day: FleetDay, status: FleetDay["status"]): FleetDay {
+  return status !== "praca_zlecenia" && day.orderBreakdown && day.ordersNet === null
+    ? { ...day, status, orderBreakdown: undefined } : { ...day, status };
+}
 
 export function fleetDayNet(day: FleetDay): number | null {
   if (day.status === "wolne") return 0;

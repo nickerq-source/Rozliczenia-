@@ -8,7 +8,7 @@ import type { DriverId } from "@/lib/admin-navigation";
 import type { rafalPayrollMonth } from "@/lib/driver-payroll";
 import { logoutPrivateSession } from "@/lib/private-session";
 import { RAFAL_KOLKO, RAFAL_POSTOJOWE } from "@/lib/fleet";
-import { formatZl, formatZlCaly } from "@/lib/business-logic";
+import { formatDayOrders, formatZl, formatZlCaly } from "@/lib/business-logic";
 import { Card } from "./ui/Card";
 import {
   IconTruck,
@@ -780,9 +780,9 @@ function DzienWiersz({
               {dzienMaKolka && (
                 <><span className="font-semibold text-white">{d.kolka}</span> {t.day.loops}</>
               )}
-              {dzienMaZlecenia && d.zlecenia > 0 && (
+              {dzienMaZlecenia && (d.zlecenia > 0 || d.kwotaZlecen > 0) && (
                 <span className="text-amber-brand text-xs">
-                  {dzienMaKolka ? " · " : ""}{d.zlecenia} {t.day.ordersShort} × {formatZlCaly(d.stawkaZlecenia)}
+                  {dzienMaKolka ? " · " : ""}{formatDayOrders(d.zlecenia, d.stawkaZlecenia, d.kwotaZlecen, t.day.ordersShort)}
                 </span>
               )}
               {d.dodatekNiedzielny > 0 && (
