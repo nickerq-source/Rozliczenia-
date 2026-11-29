@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionProfile } from "@/lib/supabase-server";
+import { getBoundSessionProfile } from "@/lib/driver-binding-server";
 import { getAdminSupabase } from "@/lib/supabase-admin";
-import { getWebPush } from "@/lib/webpush";
+import { ownsFuel, ownPhotoPaths, workspacePhotoPath, fuelQueueUrl } from "@/lib/driver-access";
+import type { DriverId } from "@/lib/admin-navigation";
+import { driverVehicles } from "@/lib/driver-costs";
+import { notifyScoped } from "@/lib/scoped-push";
 import { getUstawienia } from "@/lib/tax";
 import { uploadParagon, removeParagon } from "@/lib/storage";
 import { formatZlCaly, parseNum } from "@/lib/business-logic";
 import { MIESIACE_ZAKRESU, POLSKIE_MIESIACE, ROK } from "@/lib/dates";
 import {
-  getFuelVehicles,
-  recalculateWorkspaceFuelChains,
+  recalculateFuelChain,
 } from "@/lib/recalculate-fuel-chain";
 import {
   DaneMiesiaca,
@@ -23,17 +25,7 @@ export const runtime = "nodejs";
 
 const DOZWOLONE_VAT: VatRate[] = ["0", "0.05", "0.08", "0.23", "zw", "np"];
 
-type Profile = NonNullable<Awaited<ReturnType<typeof getSessionProfile>>>;
-
-interface SubRow {
-  id: string;
-  user_name: string;
-  subscription: object;
-}
-
-interface AdminProfileRow {
-  name: string;
-}
+type Profile = NonNullable<Awaited<ReturnType<typeof getBoundSessionProfile>>>;
 
 /** Pusty (bezpieczny) szkielet miesiąca, gdy jeszcze nie istnieje */
 function pustyMiesiac(): DaneMiesiaca {
@@ -74,10 +66,28 @@ function normalizeAccountingMonth(raw: unknown, iso: string): MiesiącId {
   return monthFromIso(iso);
 }
 
+function ownFuelView(data: WorkspaceData, id: string, driver: DriverId) {
+  const vehicles = driverVehicles(data.vehicles, driver);
+  const months = Object.entries(data.miesiace ?? {}).map(([key, month]) =>
+    [key, { ...month, tankowanie: (month?.tankowanie ?? []).filter(entry => ownsFuel(entry, id, driver)) }] as const);
+  const entries = months.flatMap(([, month]) => month.tankowanie);
+  const calculated = recalculateFuelChain(entries, { vehicles, includePending: true });
+  const byId = new Map(calculated.entries.map(entry => [entry.id, entry]));
+  return { vehicles, miesiace: Object.fromEntries(months.map(([key, month]) =>
+    [key, { ...month, tankowanie: month.tankowanie.map(entry => byId.get(entry.id)!) }])) as WorkspaceData["miesiace"] };
+}
+
+function receiptSummary(entry?: WpisTankowania) {
+  if (!entry) return null;
+  const { id, status, litry, fuelStatus, kmSinceLastFuel, fuelBeforeRefuelLiters, fuelConsumptionLPer100Km, costPerKmNet, costPerKmGross } = entry;
+  return { id, status, litry, fuelStatus, kmSinceLastFuel, fuelBeforeRefuelLiters, fuelConsumptionLPer100Km, costPerKmNet, costPerKmGross };
+}
+
 function findFuelEntry(
   wsData: WorkspaceData,
   id: string
 ): { miesiac: MiesiącId; dane: DaneMiesiaca; wpis: WpisTankowania } | null {
+  if (Object.values(wsData.miesiace ?? {}).flatMap(m => m?.tankowanie ?? []).filter(t => t.id === id).length !== 1) return null;
   for (const m of MIESIACE_ZAKRESU) {
     const miesiac = m as MiesiącId;
     const dane = (wsData.miesiace?.[miesiac] ?? pustyMiesiac()) as DaneMiesiaca;
@@ -159,48 +169,7 @@ async function powiadomAdminow(
       new_value: opts.newValue ?? null,
       description: opts.opis,
     });
-    await admin.from("notifications_log").insert({
-      workspace_id: profile.workspace_id,
-      user_name: profile.name,
-      action: opts.action,
-      description: opts.opis,
-      url: opts.url,
-      read: false,
-    });
-
-    const wp = getWebPush();
-    if (wp) {
-      const { data: subs } = await admin
-        .from("push_subscriptions")
-        .select("id, user_name, subscription")
-        .eq("workspace_id", profile.workspace_id);
-      const { data: admins } = await admin
-        .from("profiles")
-        .select("name")
-        .eq("workspace_id", profile.workspace_id)
-        .eq("role", "admin");
-      const adminNames = new Set((admins as AdminProfileRow[] | null | undefined)?.map((a) => a.name) ?? []);
-      if (subs?.length) {
-        const payload = JSON.stringify({ title: "PapiTrans — tankowanie", body: opts.opis, url: opts.url });
-        await Promise.all(
-          (subs as SubRow[]).map(async (s) => {
-            if (s.user_name === profile.name) return;
-            if (adminNames.size && !adminNames.has(s.user_name)) return;
-            try {
-              await wp.sendNotification(
-                s.subscription as Parameters<typeof wp.sendNotification>[0],
-                payload
-              );
-            } catch (e: unknown) {
-              const status = (e as { statusCode?: number })?.statusCode;
-              if (status === 404 || status === 410) {
-                await admin.from("push_subscriptions").delete().eq("id", s.id);
-              }
-            }
-          })
-        );
-      }
-    }
+    await notifyScoped({ workspaceId: profile.workspace_id, userName: profile.name, action: opts.action, description: opts.opis, url: opts.url });
   } catch (e) {
     console.error("[driver/fuel] notification error", e);
   }
@@ -215,9 +184,10 @@ async function powiadomAdminow(
  * body: { data?, koszt, litry?, sprzedawca?, nip?, receiptImage?, odometerImage? }
  */
 export async function POST(req: NextRequest) {
-  const profile = await getSessionProfile();
+  const profile = await getBoundSessionProfile();
   if (!profile) return NextResponse.json({ error: "Brak sesji" }, { status: 401 });
-  if (profile.role !== "driver") {
+  const driver = profile.driverOwner;
+  if (!driver) {
     return NextResponse.json({ error: "Tylko dla kierowcy" }, { status: 403 });
   }
 
@@ -256,8 +226,13 @@ export async function POST(req: NextRequest) {
   };
   try {
     body = await req.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
   } catch {
     return NextResponse.json({ error: "Nieprawidłowy JSON" }, { status: 400 });
+  }
+
+  if ([body.sprzedawca, body.nip, body.documentNumber, body.fuelType, body.tachoStatus, body.note].some(v => v !== undefined && typeof v !== "string")) {
+    return NextResponse.json({ error: "Nieprawidłowe dane tankowania." }, { status: 400 });
   }
 
   // Kwota brutto — obowiązkowa
@@ -303,7 +278,7 @@ export async function POST(req: NextRequest) {
   }
 
   const wsData = (ws.data ?? {}) as WorkspaceData;
-  const vehicles = getFuelVehicles(wsData);
+  const vehicles = driverVehicles(wsData.vehicles, driver).filter(v => v.active !== false);
   const vehicleId = requestedVehicleId || (vehicles.length === 1 ? vehicles[0].id : "");
   if (!vehicleId || !vehicles.some((vehicle) => vehicle.id === vehicleId)) {
     return NextResponse.json({ error: "Wybierz pojazd dla tankowania." }, { status: 400 });
@@ -314,7 +289,7 @@ export async function POST(req: NextRequest) {
   // więc zamknięcie miesiąca nie może blokować samego przyjęcia zgłoszenia.
   // Zatwierdzenie do kosztów nadal robi admin i to tam pilnujemy zamknięcia.
 
-  if (!body.confirmDuplicate && similarFuelExists(dane, { ...body, data: iso, koszt, litry, odometerKm })) {
+  if (!body.confirmDuplicate && similarFuelExists({ ...dane, tankowanie: (dane.tankowanie ?? []).filter(t => ownsFuel(t, profile.id, driver)) }, { ...body, data: iso, koszt, litry, odometerKm })) {
     return NextResponse.json(
       {
         duplicate: true,
@@ -366,6 +341,7 @@ export async function POST(req: NextRequest) {
     litry,
     dodaneBy: profile.name,
     createdBy: profile.id,
+    driverId: driver,
     paidBy: "Firma",
     documentStatus: hasReceiptPhoto ? "paragon" : "brak",
     hasInvoice: hasReceiptPhoto && !vatNeedsReview,
@@ -396,23 +372,22 @@ export async function POST(req: NextRequest) {
     isFullTank: body.isFullTank ?? true,
   };
 
-  const rawData: WorkspaceData = {
+  const nowaData: WorkspaceData = {
     ...wsData,
     miesiace: {
       ...wsData.miesiace,
       [miesiac]: { ...dane, tankowanie: [...(dane.tankowanie ?? []), wpis] },
     },
   };
-  const nowaData = recalculateWorkspaceFuelChains(rawData).data;
-  const zapisanyWpis = nowaData.miesiace?.[miesiac]?.tankowanie.find((entry) => entry.id === wpis.id) ?? wpis;
+  const zapisanyWpis = ownFuelView(nowaData, profile.id, driver).miesiace[miesiac]?.tankowanie.find(entry => entry.id === wpis.id);
 
   const { error: saveErr } = await admin
     .from("workspaces")
-    .update({ data: nowaData, updated_at: new Date().toISOString() })
+    .update({ data: nowaData, updated_at: new Date(Math.max(Date.now(), Date.parse(ws.updated_at) + 1)).toISOString() })
     .eq("id", profile.workspace_id).eq("updated_at", ws.updated_at).select("id").single();
   if (saveErr?.code === "PGRST116") return NextResponse.json({ error: "Dane zmienily sie podczas zapisu. Odswiez i sprobuj ponownie." }, { status: 409 });
   if (saveErr) {
-    return NextResponse.json({ error: saveErr.message }, { status: 503 });
+    return NextResponse.json({ error: "Nie udało się zapisać zmian." }, { status: 503 });
   }
 
   // Powiadomienie + push do adminów
@@ -421,7 +396,7 @@ export async function POST(req: NextRequest) {
   const opis = isHistorical
     ? `Kierowca ${profile.name} dodał historyczne tankowanie: ${formatZlCaly(koszt)} z dnia ${iso} — wybierz, czy zapisać w archiwum czy przypisać do miesiąca.`
     : `Kierowca ${profile.name} dodał tankowanie: ${formatZlCaly(koszt)}${litryTxt}${odoTxt} — do zatwierdzenia.`;
-  const url = `/admin?miesiac=${miesiac}&zakladka=koszty`;
+  const url = fuelQueueUrl(miesiac, vehicleId, driver);
   await powiadomAdminow(admin, profile, {
     action: "tankowanie_kierowca",
     entityId: wpis.id,
@@ -430,7 +405,7 @@ export async function POST(req: NextRequest) {
     url,
   });
 
-  return NextResponse.json({ ok: true, wpis: zapisanyWpis });
+  return NextResponse.json({ ok: true, wpis: receiptSummary(zapisanyWpis) });
 }
 
 /**
@@ -438,9 +413,10 @@ export async function POST(req: NextRequest) {
  * Służy m.in. do dopięcia zdjęcia licznika/tacho po wysłaniu paragonu.
  */
 export async function PATCH(req: NextRequest) {
-  const profile = await getSessionProfile();
+  const profile = await getBoundSessionProfile();
   if (!profile) return NextResponse.json({ error: "Brak sesji" }, { status: 401 });
-  if (profile.role !== "driver") {
+  const driver = profile.driverOwner;
+  if (!driver) {
     return NextResponse.json({ error: "Tylko dla kierowcy" }, { status: 403 });
   }
 
@@ -470,6 +446,7 @@ export async function PATCH(req: NextRequest) {
   };
   try {
     body = await req.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
   } catch {
     return NextResponse.json({ error: "Nieprawidłowy JSON" }, { status: 400 });
   }
@@ -484,13 +461,13 @@ export async function PATCH(req: NextRequest) {
   if (error || !ws) return NextResponse.json({ error: "Workspace nie znaleziony" }, { status: 404 });
 
   const wsData = (ws.data ?? {}) as WorkspaceData;
-  const vehicles = getFuelVehicles(wsData);
+  const vehicles = driverVehicles(wsData.vehicles, driver).filter(v => v.active !== false);
   const found = findFuelEntry(wsData, body.id);
   if (!found) return NextResponse.json({ error: "Nie znaleziono tankowania." }, { status: 404 });
   const { miesiac: sourceMonth, dane: sourceDane, wpis } = found;
 
-  if (wpis.dodaneBy !== profile.name && wpis.createdBy !== profile.id) {
-    return NextResponse.json({ error: "Możesz edytować tylko własne tankowania." }, { status: 403 });
+  if (!ownsFuel(wpis, profile.id, driver)) {
+    return NextResponse.json({ error: "Nie znaleziono tankowania." }, { status: 404 });
   }
   if ((wpis.status ?? "approved") !== "pending") {
     return NextResponse.json({ error: "Możesz edytować tylko tankowania do sprawdzenia." }, { status: 403 });
@@ -549,6 +526,7 @@ export async function PATCH(req: NextRequest) {
 
   const updated: WpisTankowania = {
     ...wpis,
+    driverId: driver,
     data: iso,
     expenseDate: iso,
     accountingMonth,
@@ -580,7 +558,7 @@ export async function PATCH(req: NextRequest) {
 
   const targetMonth = accountingMonth as MiesiącId;
   const targetDane = (wsData.miesiace?.[targetMonth] ?? pustyMiesiac()) as DaneMiesiaca;
-  const rawData: WorkspaceData = {
+  const nowaData: WorkspaceData = {
     ...wsData,
     miesiace: {
       ...wsData.miesiace,
@@ -593,15 +571,14 @@ export async function PATCH(req: NextRequest) {
         : { [targetMonth]: { ...targetDane, tankowanie: [...(targetDane.tankowanie ?? []), updated] } }),
     },
   };
-  const nowaData = recalculateWorkspaceFuelChains(rawData).data;
-  const zapisanyWpis = nowaData.miesiace?.[targetMonth]?.tankowanie.find((entry) => entry.id === wpis.id) ?? updated;
+  const zapisanyWpis = ownFuelView(nowaData, profile.id, driver).miesiace[targetMonth]?.tankowanie.find(entry => entry.id === wpis.id);
 
   const { error: saveErr } = await admin
     .from("workspaces")
-    .update({ data: nowaData, updated_at: new Date().toISOString() })
+    .update({ data: nowaData, updated_at: new Date(Math.max(Date.now(), Date.parse(ws.updated_at) + 1)).toISOString() })
     .eq("id", profile.workspace_id).eq("updated_at", ws.updated_at).select("id").single();
   if (saveErr?.code === "PGRST116") return NextResponse.json({ error: "Dane zmienily sie podczas zapisu. Odswiez i sprobuj ponownie." }, { status: 409 });
-  if (saveErr) return NextResponse.json({ error: saveErr.message }, { status: 503 });
+  if (saveErr) return NextResponse.json({ error: "Nie udało się zapisać zmian." }, { status: 503 });
 
   const addedTacho = !!tachographAttachment || !!odometerAttachment;
   const opis = addedTacho
@@ -615,20 +592,21 @@ export async function PATCH(req: NextRequest) {
     oldValue: { koszt: wpis.koszt, data: wpis.data, odometerKm: wpis.odometerKm },
     newValue: { koszt: updated.koszt, data: updated.data, odometerKm: updated.odometerKm, status: updated.status },
     opis,
-    url: `/admin?miesiac=${targetMonth}&zakladka=koszty`,
+    url: fuelQueueUrl(targetMonth, vehicleId, driver),
   });
 
-  return NextResponse.json({ ok: true, wpis: zapisanyWpis, miesiac: targetMonth });
+  return NextResponse.json({ ok: true, wpis: receiptSummary(zapisanyWpis), miesiac: targetMonth });
 }
 
 /**
  * Lista tankowań dodanych przez tego kierowcę (do podglądu i usuwania w panelu).
- * Zwraca tylko wpisy z dodaneBy === imię kierowcy.
+ * Własność wynika z UUID autora, nie z imienia.
  */
 export async function GET() {
-  const profile = await getSessionProfile();
+  const profile = await getBoundSessionProfile();
   if (!profile) return NextResponse.json({ error: "Brak sesji" }, { status: 401 });
-  if (profile.role !== "driver") {
+  const driver = profile.driverOwner;
+  if (!driver) {
     return NextResponse.json({ error: "Tylko dla kierowcy" }, { status: 403 });
   }
 
@@ -642,7 +620,9 @@ export async function GET() {
     return NextResponse.json({ error: "Workspace nie znaleziony" }, { status: 404 });
   }
 
-  const wsData = recalculateWorkspaceFuelChains((ws.data ?? {}) as WorkspaceData, { includePending: true }).data;
+  const original = (ws.data ?? {}) as WorkspaceData;
+  const wsData = ownFuelView(original, profile.id, driver);
+  const photos = ownPhotoPaths(original, profile.id, driver);
   const tankowania: {
     id: string;
     data: string;
@@ -682,7 +662,7 @@ export async function GET() {
     if (!dane?.tankowanie) continue;
     const zamkniety = !!dane.zamkniety?.locked;
     for (const t of dane.tankowanie) {
-      if (t.dodaneBy !== profile.name) continue;
+      if (!ownsFuel(t, profile.id, driver)) continue;
       tankowania.push({
         id: t.id,
         data: t.data,
@@ -699,7 +679,7 @@ export async function GET() {
         reviewReasons: t.reviewReasons ?? [],
         supplierName: t.supplierName,
         stationName: t.stationName,
-        zalaczniki: t.zalaczniki ?? [],
+        zalaczniki: (t.zalaczniki ?? []).filter(a => !a.storagePath || (workspacePhotoPath(profile.workspace_id, a.storagePath) && photos.has(a.storagePath))),
         expenseDate: t.expenseDate,
         accountingMonth: t.accountingMonth,
         accountingYear: t.accountingYear,
@@ -721,24 +701,26 @@ export async function GET() {
   // Najnowsze na górze
   tankowania.sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
 
-  return NextResponse.json({ tankowania, vehicles: getFuelVehicles(wsData) });
+  return NextResponse.json({ tankowania, vehicles: wsData.vehicles.filter(v => v.active !== false) });
 }
 
 /**
- * Usunięcie tankowania przez kierowcę — TYLKO własny wpis (dodaneBy === imię)
+ * Usunięcie tankowania przez kierowcę — TYLKO własny wpis (UUID autora)
  * i tylko w niezamkniętym miesiącu. Kasuje też załącznik w Storage.
  * body: { id, miesiac }
  */
 export async function DELETE(req: NextRequest) {
-  const profile = await getSessionProfile();
+  const profile = await getBoundSessionProfile();
   if (!profile) return NextResponse.json({ error: "Brak sesji" }, { status: 401 });
-  if (profile.role !== "driver") {
+  const driver = profile.driverOwner;
+  if (!driver) {
     return NextResponse.json({ error: "Tylko dla kierowcy" }, { status: 403 });
   }
 
   let body: { id?: string; miesiac?: number };
   try {
     body = await req.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
   } catch {
     return NextResponse.json({ error: "Nieprawidłowy JSON" }, { status: 400 });
   }
@@ -761,38 +743,40 @@ export async function DELETE(req: NextRequest) {
 
   const wsData = (ws.data ?? {}) as WorkspaceData;
   const dane = wsData.miesiace?.[miesiac] as DaneMiesiaca | undefined;
-  const wpis = dane?.tankowanie?.find((t) => t.id === id);
-  if (!dane || !wpis) {
+  const wpis = findFuelEntry(wsData, id)?.wpis;
+  if (!dane || !wpis || !dane.tankowanie.includes(wpis)) {
     return NextResponse.json({ error: "Nie znaleziono tankowania" }, { status: 404 });
   }
-  if (wpis.dodaneBy !== profile.name) {
-    return NextResponse.json({ error: "Możesz usuwać tylko własne tankowania." }, { status: 403 });
+  if (!ownsFuel(wpis, profile.id, driver)) {
+    return NextResponse.json({ error: "Nie znaleziono tankowania." }, { status: 404 });
   }
   if ((wpis.status ?? "approved") !== "pending") {
     return NextResponse.json({ error: "Możesz usuwać tylko tankowania oczekujące." }, { status: 403 });
   }
 
-  const rawData: WorkspaceData = {
+  const nowaData: WorkspaceData = {
     ...wsData,
     miesiace: {
       ...wsData.miesiace,
       [miesiac]: { ...dane, tankowanie: dane.tankowanie.filter((t) => t.id !== id) },
     },
   };
-  const nowaData = recalculateWorkspaceFuelChains(rawData).data;
 
   const { error: saveErr } = await admin
     .from("workspaces")
-    .update({ data: nowaData, updated_at: new Date().toISOString() })
+    .update({ data: nowaData, updated_at: new Date(Math.max(Date.now(), Date.parse(ws.updated_at) + 1)).toISOString() })
     .eq("id", profile.workspace_id).eq("updated_at", ws.updated_at).select("id").single();
   if (saveErr?.code === "PGRST116") return NextResponse.json({ error: "Dane zmienily sie podczas zapisu. Odswiez i sprobuj ponownie." }, { status: 409 });
   if (saveErr) {
-    return NextResponse.json({ error: saveErr.message }, { status: 503 });
+    return NextResponse.json({ error: "Nie udało się zapisać zmian." }, { status: 503 });
   }
 
   // Sprzątanie załączników w Storage
+  const photos = ownPhotoPaths(wsData, profile.id, driver);
   for (const z of wpis.zalaczniki ?? []) {
-    if (z.storagePath) await removeParagon(z.storagePath);
+    if (z.storagePath && workspacePhotoPath(profile.workspace_id, z.storagePath) && photos.has(z.storagePath)) {
+      await removeParagon(z.storagePath);
+    }
   }
 
   const koszt = parseNum(wpis.koszt);
@@ -802,7 +786,7 @@ export async function DELETE(req: NextRequest) {
     entityId: id,
     oldValue: { koszt, litry: wpis.litry ?? null },
     opis,
-    url: `/admin?miesiac=${miesiac}&zakladka=koszty`,
+    url: fuelQueueUrl(miesiac, wpis.vehicleId, driver),
   });
 
   return NextResponse.json({ ok: true });

@@ -33,11 +33,19 @@ push i automatyką statusów faktur.
 
 ### 2. Uruchom migracje SQL
 
+**Istniejąca baza:** zastosuj [instrukcję wydania 015](supabase/RELEASE-015.md).
+Nie uruchamiaj całego katalogu migracji od początku: historyczna migracja 012
+usuwa tabelę tankowań, a 015 zabezpiecza ją bez usuwania danych.
+
 W **SQL Editor** uruchom po kolei pliki z repo:
 
 1. `supabase/migrations/001_initial.sql` — tabele.
    **Zapisz UUID workspace** zwrócony na końcu (`INSERT ... RETURNING id`).
 2. `supabase/migrations/002_rls.sql` — Row Level Security i funkcje pomocnicze.
+3. **Tylko na świeżym, nieudostępnionym projekcie:** uruchom 004–009,
+   potem 013 i 015, przed zakładaniem kont. Pomiń seed 003 i historyczne
+   migracje 010–012 do nieużywanej tabeli. Wymagane są schematy Supabase Auth
+   i Storage. Nie wystawiaj API przed sprawdzeniem polityk i uprawnień.
 
 ### 3. Utwórz konta w Supabase Auth
 
@@ -66,10 +74,15 @@ INSERT INTO profiles (id, email, name, role, workspace_id) VALUES
   ('UUID_PAPIMINION', 'papiminion@papitrans.local', 'PapiMinion', 'admin',  'WORKSPACE_UUID'),
   ('UUID_KIER01',     'kier01@papitrans.local',     'Zenia',      'driver', 'WORKSPACE_UUID');
 
--- Rekord kierowcy (powiązanie profilu z danymi dni pracy)
-INSERT INTO drivers (workspace_id, profile_id, name)
-VALUES ('WORKSPACE_UUID', 'UUID_KIER01', 'Zenia');
+-- Po 015, wyłącznie po weryfikacji konta i jego powiązania z wypłatą:
+INSERT INTO drivers (workspace_id, profile_id, name, app_driver_id)
+VALUES ('WORKSPACE_UUID', 'UUID_KIER01', 'Zenia', 'zenia');
 ```
+
+Na nowej, odizolowanej instalacji dokończ konfigurację schematu i uprawnień
+przed udostępnieniem aplikacji. Nie kopiuj identyfikatorów z historycznego
+seedu 003. Dla 015 zweryfikuj powiązanie konta z kierowcą według
+[instrukcji właściciela](supabase/RELEASE-015.md); sama nazwa kierowcy nie nadaje dostępu.
 
 ### 5. Wygeneruj klucze VAPID (powiadomienia push)
 

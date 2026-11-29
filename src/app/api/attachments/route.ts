@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionProfile } from "@/lib/supabase-server";
+import { getBoundSessionProfile } from "@/lib/driver-binding-server";
+import { workspacePhotoPath } from "@/lib/driver-access";
 import { uploadParagon, removeParagon } from "@/lib/storage";
 
 export const runtime = "nodejs";
@@ -13,15 +14,16 @@ export const maxDuration = 30;
 
 // POST { image: dataUrl } → { path, mime }
 export async function POST(req: NextRequest) {
-  const profile = await getSessionProfile();
+  const profile = await getBoundSessionProfile();
   if (!profile) return NextResponse.json({ error: "Brak sesji" }, { status: 401 });
-  if (profile.role !== "admin" && profile.role !== "driver") {
+  if (profile.role !== "admin" && !profile.driverOwner) {
     return NextResponse.json({ error: "Brak dostępu" }, { status: 403 });
   }
 
   let body: { image?: string };
   try {
     body = await req.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
   } catch {
     return NextResponse.json({ error: "Nieprawidłowy JSON" }, { status: 400 });
   }
@@ -39,7 +41,7 @@ export async function POST(req: NextRequest) {
 
 // DELETE { path } — tylko admin; ścieżka musi należeć do jego workspace
 export async function DELETE(req: NextRequest) {
-  const profile = await getSessionProfile();
+  const profile = await getBoundSessionProfile();
   if (!profile) return NextResponse.json({ error: "Brak sesji" }, { status: 401 });
   if (profile.role !== "admin") {
     return NextResponse.json({ error: "Brak dostępu" }, { status: 403 });
@@ -48,15 +50,16 @@ export async function DELETE(req: NextRequest) {
   let body: { path?: string };
   try {
     body = await req.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
   } catch {
     return NextResponse.json({ error: "Nieprawidłowy JSON" }, { status: 400 });
   }
 
   const path = body.path;
-  if (typeof path !== "string" || !path.startsWith(`${profile.workspace_id}/`)) {
+  if (typeof path !== "string" || !workspacePhotoPath(profile.workspace_id, path)) {
     return NextResponse.json({ error: "Nieprawidłowa ścieżka" }, { status: 400 });
   }
 
-  await removeParagon(path);
+  if (!(await removeParagon(path))) return NextResponse.json({ error: "Nie udało się usunąć pliku." }, { status: 502 });
   return NextResponse.json({ ok: true });
 }

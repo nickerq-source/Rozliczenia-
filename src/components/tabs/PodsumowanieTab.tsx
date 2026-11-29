@@ -456,6 +456,7 @@ export function PodsumowanieTab({
         workspaceId: token,
         userName,
         action: "wyplata_cofnieta",
+      recipientDriverKey: "zenia",
         entity: "payroll",
         entityId: String(miesiac),
         description: `${userName} cofnął oznaczenie wypłaty kierowcy ${nazwa} 2026`,
@@ -481,6 +482,7 @@ export function PodsumowanieTab({
       workspaceId: token,
       userName,
       action: "wyplata_oznaczona",
+      recipientDriverKey: "zenia",
       entity: "payroll",
       entityId: String(miesiac),
       description: `${userName} oznaczył wypłatę kierowcy ${nazwa} 2026 (${formatZlCaly(wynik.wynagrodzenieDoWyplaty)}) jako wypłaconą`,
@@ -735,7 +737,7 @@ export function PodsumowanieTab({
             </p>
             <div className="flex items-center gap-2">
               <a
-                href={`/api/payroll-pdf/${miesiac}`}
+                href={`/api/payroll-pdf/${miesiac}?driver=zenia`}
                 className="px-3 py-2 min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-line text-sm text-dim hover:text-ink hover:border-dim transition-all duration-150"
                 title="Pobierz PDF wypłaty"
               >

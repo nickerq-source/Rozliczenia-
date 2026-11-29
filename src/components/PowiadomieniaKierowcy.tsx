@@ -27,6 +27,7 @@ import {
 interface Powiadomienie {
   id: string;
   action: string;
+  read: boolean;
   description: string;
   created_at: string;
 }
@@ -53,6 +54,7 @@ function ikona(action: string) {
 export function PowiadomieniaKierowcy({ lang }: { lang: DriverLanguage }) {
   const t = driverTexts(lang);
   const [lista, setLista] = useState<Powiadomienie[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [rozwiniete, setRozwiniete] = useState(false);
   const [supported, setSupported] = useState(false);
   const [pushOn, setPushOn] = useState(false);
@@ -61,10 +63,12 @@ export function PowiadomieniaKierowcy({ lang }: { lang: DriverLanguage }) {
   const wczytaj = useCallback(async () => {
     try {
       const r = await fetch("/api/driver/notifications");
-      if (!r.ok) return;
+      if (!r.ok) throw new Error();
       const j = await r.json();
       setLista(j.notifications ?? []);
+      setLoadError(false);
     } catch {
+      setLoadError(true);
       setLista([]);
     }
   }, []);
@@ -79,6 +83,15 @@ export function PowiadomieniaKierowcy({ lang }: { lang: DriverLanguage }) {
     if (ok) isPushActive().then(setPushOn);
   }, []);
 
+  async function markRead(id: string) {
+    try {
+      const r = await fetch("/api/driver/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, action: "read" }) });
+      if (!r.ok) throw new Error();
+      setLista(previous => previous?.map(n => n.id === id ? { ...n, read: true } : n) ?? null);
+    } catch { window.alert(t.messages.readError); }
+  }
+
   async function togglePush() {
     if (pushBusy) return;
     setPushBusy(true);
@@ -91,6 +104,8 @@ export function PowiadomieniaKierowcy({ lang }: { lang: DriverLanguage }) {
         setPushOn(ok);
         if (!ok) alert(t.notifications.enableError);
       }
+    } catch (error) {
+      alert(error instanceof Error ? error.message : t.notifications.enableError);
     } finally {
       setPushBusy(false);
     }
@@ -151,7 +166,7 @@ export function PowiadomieniaKierowcy({ lang }: { lang: DriverLanguage }) {
       )}
 
       <div className="mt-3 space-y-1.5">
-        {lista === null ? (
+        {loadError ? <button className="p-2 text-sm" onClick={wczytaj}>{t.payout.loadError} {t.payout.retry}</button> : lista === null ? (
           <div className="flex items-center gap-2 text-dim text-sm py-2 justify-center">
             <IconLoader size={15} /> {t.notifications.loading}
           </div>
@@ -167,6 +182,7 @@ export function PowiadomieniaKierowcy({ lang }: { lang: DriverLanguage }) {
                 </p>
                 <p className="text-[11px] text-dim/60 mt-0.5">{relativeTime(n.created_at, t)}</p>
               </div>
+              {!n.read && <button className="ml-auto shrink-0 p-2" title={t.messages.confirmRead} onClick={() => markRead(n.id)}><IconCheck size={16} /></button>}
             </div>
           ))
         )}

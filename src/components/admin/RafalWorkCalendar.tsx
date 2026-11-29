@@ -91,6 +91,9 @@ export function RafalWorkCalendar({ month, dane, token, busy, save, status }: {
   const row = (label: string, value: number) => <PayrollLine label={label} value={value} />;
 
   return <form id={formId} className="space-y-4" onSubmit={e => { e.preventDefault(); void submit(); }} aria-label="Dni i wypłata Rafała">
+    <a className="block text-sm text-amber-brand underline" href={`/api/payroll-pdf/${month}?driver=rafal`}>Pobierz PDF wypłaty Rafała</a>
+    {(dane.rafal?.zgloszenia ?? []).filter(z => z.status === "zgloszony").map(z =>
+      <p key={z.id} className="pv-notice">Zgłoszenie {z.dzien}: {z.kolkaSystem} → {z.kolkaProponowane ?? "?"} kółek. {z.uwaga}</p>)}
     <PayrollCalendar driver="rafal" month={month} legend={statuses} action={saveButton} disabled={disabled}
       rates={<>Kółko: <strong>{RAFAL_KOLKO} zł netto</strong> · Postojowe: <strong>{RAFAL_POSTOJOWE} zł netto</strong></>}
       notice={<>

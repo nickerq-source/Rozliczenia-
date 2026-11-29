@@ -9,7 +9,6 @@ import { Card } from "./ui/Card";
 import { imageToCompressedDataUrl } from "@/lib/image";
 import { ReceiptScanResult, scanReceiptDataUrl } from "@/lib/receipt-scan-client";
 import type { FuelVehicleConfig, KosztZalacznik, VatRate, WpisTankowania } from "@/lib/types";
-import { DEFAULT_FUEL_VEHICLE } from "@/lib/recalculate-fuel-chain";
 import { formatZlCaly } from "@/lib/business-logic";
 import { fuelStatusLabel } from "@/lib/fuel-calculations";
 import { ZalacznikPreview } from "./ZalacznikPreview";
@@ -151,7 +150,7 @@ export function TankowanieKierowcy({ lang }: { lang: DriverLanguage }) {
   const [delBusyId, setDelBusyId] = useState<string | null>(null);
   const [updateBusyId, setUpdateBusyId] = useState<string | null>(null);
   const [ostatniWynik, setOstatniWynik] = useState<WpisTankowania | null>(null);
-  const [vehicles, setVehicles] = useState<FuelVehicleConfig[]>([DEFAULT_FUEL_VEHICLE]);
+  const [vehicles, setVehicles] = useState<FuelVehicleConfig[]>([]);
 
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [fData, setFData] = useState(todayISO());
@@ -169,7 +168,7 @@ export function TankowanieKierowcy({ lang }: { lang: DriverLanguage }) {
   const [fSpeed, setFSpeed] = useState("");
   const [fNotatka, setFNotatka] = useState("");
   const [fIsFullTank, setFIsFullTank] = useState(true);
-  const [fVehicleId, setFVehicleId] = useState(DEFAULT_FUEL_VEHICLE.id);
+  const [fVehicleId, setFVehicleId] = useState("");
   const [mileageSuggestion, setMileageSuggestion] = useState<string | null>(null);
   const [rokSuggestion, setRokSuggestion] = useState<{ original: string; corrected: string } | null>(null);
 
@@ -198,7 +197,7 @@ export function TankowanieKierowcy({ lang }: { lang: DriverLanguage }) {
       !!fTachoStatus.trim() ||
       !!fSpeed.trim() ||
       !!fNotatka.trim() ||
-      fVehicleId !== (vehicles[0]?.id ?? DEFAULT_FUEL_VEHICLE.id) ||
+      fVehicleId !== (vehicles[0]?.id ?? "") ||
       !fIsFullTank
     );
   }, [fCena, fData, fDokument, fIsFullTank, fKwota, fKwotaNetto, fLitry, fNip, fNotatka, fPrzebieg, fSpeed, fSprzedawca, fTachoStatus, fVat, fVatKwota, fVehicleId, open, photos.length, vehicles]);
@@ -209,9 +208,9 @@ export function TankowanieKierowcy({ lang }: { lang: DriverLanguage }) {
       if (!r.ok) return;
       const j = await r.json();
       setLista(j.tankowania ?? []);
-      const available = (j.vehicles?.length ? j.vehicles : [DEFAULT_FUEL_VEHICLE]) as FuelVehicleConfig[];
+      const available = (j.vehicles ?? []) as FuelVehicleConfig[];
       setVehicles(available);
-      setFVehicleId((current) => available.some((vehicle) => vehicle.id === current) ? current : available[0].id);
+      setFVehicleId((current) => available.some((vehicle) => vehicle.id === current) ? current : available[0]?.id ?? "");
     } catch {
       /* lista nieobowiązkowa */
     }
@@ -237,7 +236,7 @@ export function TankowanieKierowcy({ lang }: { lang: DriverLanguage }) {
     setFSpeed("");
     setFNotatka("");
     setFIsFullTank(true);
-    setFVehicleId(vehicles[0]?.id ?? DEFAULT_FUEL_VEHICLE.id);
+    setFVehicleId(vehicles[0]?.id ?? "");
     setMileageSuggestion(null);
     setRokSuggestion(null);
     setPhotos([]);

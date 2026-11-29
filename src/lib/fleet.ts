@@ -1,4 +1,4 @@
-import type { DaneMiesiaca } from "./types";
+import type { DaneMiesiaca, ZgloszenieDnia } from "./types";
 import { sumMoney } from "./invoice-settlement";
 import { calculateMinimumPayroll2026, DEFAULT_MINIMUM_PAYROLL, type MinimumPayrollOptions } from "./minimum-payroll";
 
@@ -23,6 +23,7 @@ export interface RafalPayroll {
   reference: string;
 }
 export interface RafalMonth {
+  zgloszenia?: ZgloszenieDnia[];
   days: FleetDay[];
   payroll?: RafalPayroll;
   payrollSettings?: RafalPayrollSettings;

@@ -1,51 +1,48 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionProfile } from "@/lib/supabase-server";
+import { getBoundSessionProfile } from "@/lib/driver-binding-server";
 import { getAdminSupabase } from "@/lib/supabase-admin";
+import { isPushEndpoint, parseSubscription } from "@/lib/push-subscription-policy";
 
 export const runtime = "nodejs";
 
-// Zapis subskrypcji push — przypisana do zalogowanego konta i jego workspace.
-// Jedno urządzenie (endpoint) = jeden wpis.
 export async function POST(req: NextRequest) {
-  const profile = await getSessionProfile();
-  if (!profile) {
-    return NextResponse.json({ error: "Brak sesji" }, { status: 401 });
+  const profile = await getBoundSessionProfile();
+  if (!profile) return NextResponse.json({ error: "Brak sesji" }, { status: 401 });
+  if (profile.role !== "admin" && !(profile.role === "driver" && profile.driverOwner)) {
+    return NextResponse.json({ error: "Brak dostępu" }, { status: 403 });
   }
-
-  let subscription: { endpoint?: string };
-  try {
-    subscription = (await req.json()).subscription;
-  } catch {
-    return NextResponse.json({ error: "Nieprawidłowy JSON" }, { status: 400 });
-  }
-  if (!subscription?.endpoint) {
-    return NextResponse.json({ error: "Brak subscription" }, { status: 400 });
-  }
+  const body = await req.json().catch(() => null);
+  const subscription = parseSubscription(body?.subscription);
+  if (!subscription) return NextResponse.json({ error: "Nieprawidłowa subskrypcja" }, { status: 400 });
 
   try {
-    const admin = getAdminSupabase();
-
-    // Unikalność po endpoint (indeks na wyrażeniu) — usuń stary wpis i wstaw nowy
-    await admin
-      .from("push_subscriptions")
-      .delete()
-      .eq("subscription->>endpoint", subscription.endpoint);
-
-    const { error } = await admin.from("push_subscriptions").insert({
-      workspace_id: profile.workspace_id,
-      user_id: profile.id,
-      user_name: profile.name,
-      subscription,
+    const { data, error } = await getAdminSupabase().rpc("register_owned_push_subscription", {
+      p_workspace_id: profile.workspace_id, p_user_id: profile.id,
+      p_user_name: profile.name, p_subscription: subscription,
     });
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) throw error;
+    if (data !== true) {
+      return NextResponse.json({ error: "To urządzenie wymaga nowej subskrypcji." }, { status: 409 });
     }
     return NextResponse.json({ ok: true });
-  } catch (e) {
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Błąd serwera" },
-      { status: 503 }
-    );
+  } catch {
+    return NextResponse.json({ error: "Nie zapisano subskrypcji." }, { status: 503 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const profile = await getSessionProfile();
+  if (!profile) return NextResponse.json({ error: "Brak sesji" }, { status: 401 });
+  const body = await req.json().catch(() => null);
+  if (!isPushEndpoint(body?.endpoint)) return NextResponse.json({ error: "Nieprawidłowy adres subskrypcji" }, { status: 400 });
+  try {
+    const { error } = await getAdminSupabase().from("push_subscriptions").delete()
+      .eq("workspace_id", profile.workspace_id).eq("user_id", profile.id).eq("ownership_verified", true)
+      .eq("subscription->>endpoint", body.endpoint);
+    if (error) throw error;
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json({ error: "Nie usunięto subskrypcji." }, { status: 503 });
   }
 }

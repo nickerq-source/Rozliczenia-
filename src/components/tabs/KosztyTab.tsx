@@ -1564,6 +1564,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
       workspaceId: token,
       userName,
       action: "wyplata_zmieniona",
+      recipientDriverKey: "zenia",
       entity: "payroll_day",
       entityId: iso,
       oldValue: { [field]: oldValue },

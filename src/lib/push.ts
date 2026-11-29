@@ -49,37 +49,63 @@ export async function subscribePush(): Promise<boolean> {
   await navigator.serviceWorker.ready;
 
   let sub = await reg.pushManager.getSubscription();
-  if (!sub) {
-    sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(
-        process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!
-      ),
-    });
-  }
-
-  const res = await fetch("/api/push/subscribe", {
+  const create = () => reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!),
+  });
+  const register = (subscription: PushSubscription) => fetch("/api/push/subscribe", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ subscription: sub.toJSON() }),
+    body: JSON.stringify({ subscription: subscription.toJSON() }),
   });
-
-  if (res.ok) {
-    localStorage.setItem(PUSH_ENABLED_KEY, "1");
+  try {
+    sub ??= await create();
+    let res = await register(sub);
+    if (res.status === 409) {
+      // A previous account or a pre-migration row. Never adopt that endpoint.
+      if (!await sub.unsubscribe()) throw new Error("Nie usunięto poprzedniej subskrypcji.");
+      sub = await create();
+      res = await register(sub);
+    }
+    if (!res.ok) throw new Error("Nie zapisano subskrypcji.");
+    localStorage.setItem(PUSH_ENABLED_KEY, "2");
     return true;
+  } catch {
+    await sub?.unsubscribe().catch(() => false);
+    localStorage.removeItem(PUSH_ENABLED_KEY);
+    return false;
   }
-  return false;
 }
 
 /** Wyłącz subskrypcję na tym urządzeniu */
 export async function unsubscribePush(): Promise<void> {
-  localStorage.removeItem(PUSH_ENABLED_KEY);
+  try { localStorage.removeItem(PUSH_ENABLED_KEY); } catch { /* Storage can be disabled. */ }
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  const reg = await navigator.serviceWorker.getRegistration("/sw.js");
+  if (!reg) return;
   try {
-    const reg = await navigator.serviceWorker.getRegistration("/sw.js");
-    const sub = await reg?.pushManager.getSubscription();
-    await sub?.unsubscribe();
-  } catch {
-    // ignoruj — lokalne wyłączenie wystarczy
+    const sub = await reg.pushManager?.getSubscription();
+    if (!sub) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      // Independent attempts, even for synchronous errors in older browsers.
+      const [server, browser] = await Promise.allSettled([
+        Promise.resolve().then(() => fetch("/api/push/subscribe", {
+          method: "DELETE", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: sub.endpoint }), signal: controller.signal,
+        })),
+        Promise.resolve().then(() => sub.unsubscribe()),
+      ]);
+      if (!(browser.status === "fulfilled" && browser.value) && !(server.status === "fulfilled" && server.value.ok)) {
+        throw new Error("Nie udało się wyłączyć powiadomień na tym urządzeniu.");
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  } finally {
+    const displayed = await reg.getNotifications?.().catch(() => []);
+    displayed?.forEach(notification => notification.close());
   }
 }
 
@@ -87,8 +113,8 @@ export async function unsubscribePush(): Promise<void> {
 export async function isPushActive(): Promise<boolean> {
   if (!pushSupported()) return false;
   if (Notification.permission !== "granted") return false;
-  if (localStorage.getItem(PUSH_ENABLED_KEY) !== "1") return false;
   try {
+    if (localStorage.getItem(PUSH_ENABLED_KEY) !== "2") return false;
     const reg = await navigator.serviceWorker.getRegistration("/sw.js");
     return !!(await reg?.pushManager.getSubscription());
   } catch {

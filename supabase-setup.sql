@@ -1,13 +1,6 @@
--- Wklej to w Supabase SQL Editor i kliknij Run
-
-create table if not exists workspaces (
-  token      text primary key,
-  data       jsonb not null default '{}',
-  updated_at timestamptz not null default now()
-);
-
--- Zezwól na anonimowy odczyt i zapis (brak logowania w aplikacji)
-alter table workspaces enable row level security;
-
-create policy "Publiczny dostep" on workspaces
-  for all using (true) with check (true);
+-- The token-only bootstrap predates Supabase Auth. It must not provision or
+-- grant access, including when accidentally run on an existing installation.
+DO $$
+BEGIN
+  RAISE EXCEPTION 'Wycofany instalator. Uzyj migracji zgodnie z supabase/RELEASE-015.md.';
+END $$;

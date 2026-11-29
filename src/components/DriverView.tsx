@@ -4,9 +4,11 @@
 // (zielony ptaszek = potwierdzam, czerwony X = zgłoś błąd z propozycją kółek).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { getBrowserSupabase } from "@/lib/supabase-browser";
-import { formatZlCaly } from "@/lib/business-logic";
+import type { DriverId } from "@/lib/admin-navigation";
+import type { rafalPayrollMonth } from "@/lib/driver-payroll";
+import { logoutPrivateSession } from "@/lib/private-session";
+import { RAFAL_KOLKO, RAFAL_POSTOJOWE } from "@/lib/fleet";
+import { formatZl, formatZlCaly } from "@/lib/business-logic";
 import { Card } from "./ui/Card";
 import {
   IconTruck,
@@ -39,6 +41,9 @@ import { useAppBackLayer, useSwipeNavigation } from "@/lib/mobile-navigation";
 import { getDefaultMonth } from "@/lib/dates";
 
 interface DzienRozbicie {
+  postojowe?: boolean;
+  incomplete?: boolean;
+  dayVersion: string;
   data: string;
   nrDnia: number;
   skrotDnia: string;
@@ -102,9 +107,12 @@ function formatDataPL(iso: string): string {
   return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`;
 }
 
-export function DriverView({ name }: { name: string }) {
-  const router = useRouter();
-  const [miesiace, setMiesiace] = useState<MiesiacWyplata[] | null>(null);
+export function DriverLogout() {
+  return <button onClick={logoutPrivateSession} className="p-3 underline">Wyloguj</button>;
+}
+
+export function DriverView({ name, driver }: { name: string; driver: DriverId }) {
+  const [miesiace, setMiesiace] = useState<(MiesiacWyplata | ReturnType<typeof rafalPayrollMonth>)[] | null>(null);
   const [error, setError] = useState(false);
   const [otwarty, setOtwarty] = useState<number | null>(null);
   const [kategoria, setKategoria] = useState<DriverKategoria>("wyplata");
@@ -116,17 +124,18 @@ export function DriverView({ name }: { name: string }) {
   const [categoryBackDepth, setCategoryBackDepth] = useState(0);
   const t = driverTexts(language);
 
-  async function load() {
+  const load = useCallback(async () => {
     try {
       const r = await fetch("/api/driver/payroll");
       if (!r.ok) throw new Error();
       const json = await r.json();
+      if (json.driver !== driver || !Array.isArray(json.miesiace)) throw new Error();
       setMiesiace(json.miesiace);
       setError(false);
       // Domyślnie otwórz aktualny miesiąc (jeśli jest na liście), inaczej pierwszy z wypłatą
       setOtwarty((prev) => {
         if (prev !== null) return prev;
-        const list = json.miesiace as MiesiacWyplata[];
+        const list = json.miesiace as Pick<MiesiacWyplata, "miesiac" | "wynagrodzenie">[];
         const biezacy = getDefaultMonth();
         if (list.some((m) => m.miesiac === biezacy)) return biezacy;
         const first = list.find((m) => m.wynagrodzenie > 0);
@@ -135,11 +144,11 @@ export function DriverView({ name }: { name: string }) {
     } catch {
       setError(true);
     }
-  }
+  }, [driver]);
 
   useEffect(() => {
-    load();
-  }, []);
+    void load();
+  }, [load]);
 
   useEffect(() => {
     const tab = new URLSearchParams(window.location.search).get("tab");
@@ -221,11 +230,6 @@ export function DriverView({ name }: { name: string }) {
     })();
   }, []);
 
-  async function logout() {
-    await getBrowserSupabase().auth.signOut();
-    router.push("/login");
-    router.refresh();
-  }
 
   async function changeLanguage(next: DriverLanguage) {
     if (next === language || languageBusy) return;
@@ -280,7 +284,7 @@ export function DriverView({ name }: { name: string }) {
               <div className="flex items-center gap-3">
                 <span className="text-xs text-dim">{name}</span>
                 <button
-                  onClick={logout}
+                  onClick={logoutPrivateSession}
                   className="text-xs text-dim hover:text-ink border border-line rounded-lg px-2.5 py-1 transition-colors"
                 >
                   {t.header.logout}
@@ -342,7 +346,10 @@ export function DriverView({ name }: { name: string }) {
                   <IconLoader size={16} /> {t.payout.loading}
                 </div>
               ) : (
-                miesiace.map((m) => (
+                miesiace.map((m) => "payrollNet" in m ? (
+                  <RafalCard key={m.miesiac} m={m} lang={language} open={otwarty === m.miesiac}
+                    toggle={() => setOtwarty(p => p === m.miesiac ? null : m.miesiac)} reload={load} />
+                ) : (
                   <MiesiacKarta
                     key={m.miesiac}
                     m={m}
@@ -365,7 +372,7 @@ export function DriverView({ name }: { name: string }) {
             </>
           )}
 
-          {kategoria === "legenda" && <LegendaWyplaty lang={language} />}
+          {kategoria === "legenda" && (driver === "zenia" ? <LegendaWyplaty lang={language} /> : <Card>{language === "pl" ? "Kółko" : "Рейс"}: {RAFAL_KOLKO} zł · {language === "pl" ? "Postojowe" : "Простой"}: {RAFAL_POSTOJOWE} zł</Card>)}
         </main>
       </div>
     </div>
@@ -701,16 +708,25 @@ function DzienWiersz({
         body: JSON.stringify({
           miesiac,
           dzien: d.data,
+          dayVersion: d.dayVersion,
           akcja,
           kolkaProponowane: akcja === "zglos" ? Number(propozycja) : undefined,
           uwaga: akcja === "zglos" ? uwaga : undefined,
         }),
       });
       if (res.ok) {
+        const result = await res.json();
+        if (result.warning) window.alert(result.warning);
         setZglaszam(false);
         setUwaga("");
         onZmiana();
+      } else {
+        const result = await res.json();
+        window.alert(result.error || "Nie zapisano potwierdzenia.");
+        if (res.status === 409) onZmiana();
       }
+    } catch {
+      window.alert("Nie udało się potwierdzić zapisu. Odśwież wypłatę.");
     } finally {
       setBusy(false);
     }
@@ -721,7 +737,7 @@ function DzienWiersz({
   const dzienMaKolka = maKolka(d.dayType);
   const dzienMaZlecenia = maZlecenia(d.dayType);
   const meta = typDniaMeta(d.dayType);
-  const dayTypeLabel = t.dayType[d.dayType];
+  const dayTypeLabel = d.postojowe ? (lang === "pl" ? "postojowe" : "простой") : t.dayType[d.dayType];
   const tlo = d.sobota
     ? "var(--sat-bg)"
     : d.niedziela
@@ -769,6 +785,7 @@ function DzienWiersz({
         </div>
 
         {/* Kwota — także dla urlopu (płatny 250 zł), nie dla wolnego/L4 */}
+        {d.incomplete && <span>{lang === "pl" ? "Brak kwoty" : "Нет суммы"}</span>}
         {d.dniowka > 0 && (
           <span className="shrink-0 text-sm font-bold text-amber-brand tabular-nums">
             {formatZlCaly(d.dniowka)}
@@ -877,4 +894,24 @@ function DzienWiersz({
       )}
     </div>
   );
+}
+
+function RafalCard({ m, lang, open, toggle, reload }: { m: ReturnType<typeof rafalPayrollMonth>; lang: DriverLanguage;
+  open: boolean; toggle: () => void; reload: () => void }) {
+  const t = driverTexts(lang);
+  return <Card>
+    <button className="flex w-full items-center justify-between py-2" onClick={toggle} aria-expanded={open}>
+      <strong>{driverMonthName(lang, m.miesiac)} 2026</strong><strong>{formatZl(m.doWyplaty)}</strong>
+    </button>
+    {open && <div className="space-y-2">
+      <p>{lang === "pl" ? "Z kalendarza" : "По календарю"}: {formatZl(m.sumaDniowek)}</p>
+      <p>{lang === "pl" ? "Lista płac netto" : "По ведомости нетто"}: {formatZl(m.payrollNet)}
+        {m.estimated && (lang === "pl" ? " (szacunek)" : " (оценка)")}</p>
+      <p>{lang === "pl" ? "Dopłata ponad listę" : "Доплата"}: {formatZl(m.additionalPayout)}</p>
+      {m.incomplete && <p>{lang === "pl" ? "Niepełne dane rozliczenia." : "Данные неполные."}</p>}
+      <a className="block text-amber-brand underline" href={`/api/payroll-pdf/${m.miesiac}`}>{t.payout.downloadPdf}</a>
+      {m.dni.map(day => <DzienWiersz key={day.data} d={day} miesiac={m.miesiac} lang={lang} readonly={m.zamkniety}
+        zgloszenie={m.zgloszenia.find(z => z.dzien === day.data)} onZmiana={reload} />)}
+    </div>}
+  </Card>;
 }

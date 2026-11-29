@@ -10,6 +10,7 @@ export async function GET() {
   if (!profile) {
     return NextResponse.json({ error: "Brak sesji" }, { status: 401 });
   }
+  if (profile.role !== "admin") return NextResponse.json({ error: "Brak dostępu" }, { status: 403 });
 
   try {
     const admin = getAdminSupabase();
@@ -17,6 +18,7 @@ export async function GET() {
       .from("push_subscriptions")
       .select("id, user_id, user_name, created_at")
       .eq("workspace_id", profile.workspace_id)
+      .eq("ownership_verified", true)
       .order("created_at", { ascending: false });
     if (subsError) throw new Error(subsError.message);
 

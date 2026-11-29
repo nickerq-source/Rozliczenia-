@@ -3,9 +3,11 @@ import fs from "fs";
 import path from "path";
 import { PDFDocument, rgb, PDFFont } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
-import { getSessionProfile } from "@/lib/supabase-server";
+import { getBoundSessionProfile, isDriverKey } from "@/lib/driver-binding-server";
 import { getAdminSupabase } from "@/lib/supabase-admin";
 import { obliczWynagrodzenie, sumaObciazen, liczDniWgTypu, parseNum, formatZl } from "@/lib/business-logic";
+import { DRIVER_NAMES } from "@/lib/admin-navigation";
+import { rafalPayrollMonth } from "@/lib/driver-payroll";
 import { obliczWyplatePoPotraceniach } from "@/lib/employee-costs";
 import { getDniMiesiaca, nazwaDnia, nrDnia, POLSKIE_MIESIACE, MIESIACE_ZAKRESU } from "@/lib/dates";
 import { TYP_DNIA_LABEL, czyWolny, maKolka } from "@/lib/day-type";
@@ -27,20 +29,25 @@ function dataPL(iso?: string): string {
   return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
 }
 
-export async function GET(_req: NextRequest, { params }: Params) {
+export async function GET(req: NextRequest, { params }: Params) {
   const { month } = await params;
   const miesiac = Number(month) as MiesiącId;
   if (!MIESIACE_ZAKRESU.includes(miesiac as (typeof MIESIACE_ZAKRESU)[number])) {
     return NextResponse.json({ error: "Nieprawidłowy miesiąc" }, { status: 400 });
   }
 
-  const profile = await getSessionProfile();
+  const profile = await getBoundSessionProfile();
   if (!profile) return NextResponse.json({ error: "Brak sesji" }, { status: 401 });
   // Admin → PDF kierowcy; driver → tylko własny (oba czytają ten sam workspace)
   if (profile.role !== "admin" && profile.role !== "driver") {
     return NextResponse.json({ error: "Brak dostępu" }, { status: 403 });
   }
 
+  const requested = req.nextUrl.searchParams.get("driver");
+  const driver = profile.role === "admin" ? requested : profile.driverOwner;
+  if (!isDriverKey(driver) || (requested !== null && requested !== driver)) {
+    return NextResponse.json({ error: "Brak dostępu do wybranej wypłaty." }, { status: 403 });
+  }
   const admin = getAdminSupabase();
   const { data: ws, error } = await admin
     .from("workspaces")
@@ -49,19 +56,35 @@ export async function GET(_req: NextRequest, { params }: Params) {
     .single();
   if (error || !ws) return NextResponse.json({ error: "Workspace nie znaleziony" }, { status: 404 });
 
-  // Imię kierowcy
-  const { data: drv } = await admin
-    .from("drivers")
-    .select("name")
-    .eq("workspace_id", profile.workspace_id)
-    .limit(1)
-    .maybeSingle();
-  const imieKierowcy = drv?.name ?? (profile.role === "driver" ? profile.name : "Kierowca");
-
+  const imieKierowcy = DRIVER_NAMES[driver];
   const wsData = (ws.data ?? {}) as WorkspaceData;
   const dane = (wsData.miesiace?.[miesiac] ?? { dni: {}, obciazenia: [], wyplata: undefined }) as DaneMiesiaca;
+  if (driver === "rafal") {
+    const month = rafalPayrollMonth(miesiac, dane, profile.id);
+    const pdf = await PDFDocument.create();
+    pdf.registerFontkit(fontkit);
+    const face = await pdf.embedFont(font("Roboto-Regular.ttf"), { subset: true });
+    const page = pdf.addPage([595, 842]);
+    let y = 790;
+    const line = (label: string, size = 11) => {
+      page.drawText(label, { x: 44, y, font: face, size });
+      y -= size + 7;
+    };
+    line("PapiTrans · Rozliczenie wynagrodzenia", 18);
+    line(imieKierowcy + " · " + month.nazwa + " 2026", 13);
+    line("Z kalendarza: " + formatZl(month.sumaDniowek));
+    line("Lista płac netto: " + formatZl(month.payrollNet) + (month.estimated ? " (szacunek)" : ""));
+    line("Dopłata ponad listę: " + formatZl(month.additionalPayout));
+    line("Do wypłaty: " + formatZl(month.doWyplaty), 14);
+    if (month.incomplete) line("Niepełne dane rozliczenia.");
+    for (const day of month.dni) line(day.data + "  " + (day.postojowe ? "postojowe" : TYP_DNIA_LABEL[day.dayType])
+      + "  ·  kółka: " + day.kolka + "  ·  " + (day.incomplete ? "brak kwoty" : formatZl(day.dniowka)), 10);
+    return new NextResponse(Buffer.from(await pdf.save()), { headers: {
+      "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="wyplata-rafal-2026-${miesiac}.pdf"`, "Cache-Control": "private, no-store",
+    } });
+  }
   const dni = dane.dni ?? {};
-  const { dniowki, premia, wynagrodzenie, liczbaSobot } = obliczWynagrodzenie(miesiac, dni);
+  const { dniowki, premia, wynagrodzenie, liczbaSobot } = obliczWynagrodzenie(miesiac, dni, wsData.miesiace);
 
   // Rozbicie kwot
   let zarobekKolka = 0, zarobekZlecen = 0, szkolenie = 0, dodatkiNd = 0, zarobekUrlop = 0, kolkaTotal = 0;

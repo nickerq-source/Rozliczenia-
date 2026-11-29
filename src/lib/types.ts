@@ -367,6 +367,8 @@ export type WeryfikacjaStatus =
 
 /** Zgłoszenie/weryfikacja dnia przez kierowcę (klucz: dzień ISO) */
 export interface ZgloszenieDnia {
+  profileId?: string;
+  dayVersion?: string;
   id: string;
   dzien: string; // ISO "YYYY-MM-DD"
   status: WeryfikacjaStatus;
@@ -464,6 +466,8 @@ export type NotatkaKanal = "admin" | "kierowca";
 
 /** Notatka przypięta do workspace + miesiąca */
 export interface Notatka {
+  driverId?: "zenia" | "rafal";
+  driverProfileId?: string;
   id: string;
   tresc: string;
   dataUtworzenia: string; // ISO datetime

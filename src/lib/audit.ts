@@ -10,6 +10,8 @@ export interface AuditParams {
   entity: string; // np. "invoice", "note", "month"
   entityId?: string;
   url?: string;
+  recipientDriverKey?: "zenia" | "rafal";
+  recipientProfileId?: string;
   oldValue?: unknown;
   newValue?: unknown;
   description: string; // tekst widoczny w powiadomieniach i historii

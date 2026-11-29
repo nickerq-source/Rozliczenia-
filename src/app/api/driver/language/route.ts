@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSupabase } from "@/lib/supabase-admin";
-import { getSessionProfile } from "@/lib/supabase-server";
+import { getBoundSessionProfile } from "@/lib/driver-binding-server";
 import { normalizeDriverLanguage } from "@/lib/driver-translations";
 
 export const runtime = "nodejs";
@@ -16,9 +16,8 @@ function forbidden() {
 
 function isPreferredLanguageColumnError(error: { code?: string; message?: string } | null) {
   return (
-    error?.code === "42703" ||
-    error?.message?.toLowerCase().includes("preferred_language") ||
-    error?.message?.toLowerCase().includes("column")
+    (error?.code === "42703" || error?.code === "PGRST204") &&
+    error.message?.toLowerCase().includes("preferred_language")
   );
 }
 
@@ -52,9 +51,9 @@ async function writeLanguageToAuthMetadata(userId: string, language: "pl" | "ru"
 }
 
 export async function GET() {
-  const profile = await getSessionProfile();
+  const profile = await getBoundSessionProfile();
   if (!profile) return unauthorized();
-  if (profile.role !== "driver") return forbidden();
+  if (!profile.driverOwner) return forbidden();
 
   try {
     const admin = getAdminSupabase();
@@ -82,13 +81,14 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
-  const profile = await getSessionProfile();
+  const profile = await getBoundSessionProfile();
   if (!profile) return unauthorized();
-  if (profile.role !== "driver") return forbidden();
+  if (!profile.driverOwner) return forbidden();
 
   let body: { language?: unknown };
   try {
     body = await req.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
   } catch {
     return NextResponse.json({ error: "Nieprawidłowy JSON" }, { status: 400 });
   }
@@ -111,12 +111,12 @@ export async function PATCH(req: NextRequest) {
         await writeLanguageToAuthMetadata(profile.id, language);
         return NextResponse.json({ ok: true, language, source: "auth_metadata" });
       } catch (metadataError) {
-        const message =
-          metadataError instanceof Error ? metadataError.message : "Nie udało się zapisać języka.";
+        console.error("[driver/language] metadata fallback failed", metadataError);
+        const message = "Nie udało się zapisać języka.";
         return NextResponse.json({ error: message }, { status: 503 });
       }
     }
-    return NextResponse.json({ error: error.message }, { status: 503 });
+    return NextResponse.json({ error: "Nie udało się zapisać języka." }, { status: 503 });
   }
 
   // Backup w koncie Auth. Źródłem prawdy jest profiles.preferred_language, ale

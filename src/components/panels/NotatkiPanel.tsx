@@ -2,7 +2,9 @@
 
 // Panel Notatek — lista notatek miesiąca, dodawanie, edycja inline, usuwanie
 
-import { useState } from "react";
+import type { DriverId } from "@/lib/admin-navigation";
+import { DRIVER_NAMES } from "@/lib/admin-navigation";
+import { useEffect, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { Notatka, NotatkaKanal } from "@/lib/types";
 import { logChange } from "@/lib/audit";
@@ -39,13 +41,33 @@ export function NotatkiPanel({ token, miesiac, notatki, userName, onUpdate, kana
   const [editText, setEditText] = useState("");
 
   const doKierowcy = kanal === "kierowca";
+  const [recipients, setRecipients] = useState<{ workspaceId: string; recipients: { driverId: DriverId; profileId: string; name: string }[] } | null>(null);
+  const [selected, setSelected] = useState("");
+  const [recipientError, setRecipientError] = useState(false);
+  const options = recipients?.workspaceId === token ? recipients.recipients : [];
+  const recipient = options.find(r => r.profileId === selected);
+  useEffect(() => {
+    if (!doKierowcy || !formOpen) return;
+    const controller = new AbortController();
+    setRecipients(null);
+    setSelected("");
+    setRecipientError(false);
+    fetch("/api/admin/driver-recipients", { cache: "no-store", signal: controller.signal })
+      .then(async r => {
+        if (!r.ok) throw new Error();
+        const json = await r.json();
+        if (json.workspaceId !== token || !Array.isArray(json.recipients)) throw new Error();
+        if (!controller.signal.aborted) setRecipients(json);
+      }).catch(() => { if (!controller.signal.aborted) setRecipientError(true); });
+    return () => controller.abort();
+  }, [doKierowcy, token, formOpen]);
   const widoczne = notatki.filter(
     (n) => (n.kanal ?? "admin") === kanal && (wszystkieMiesiace || n.miesiac === miesiac)
   );
 
   function addNotatka() {
     const trimmed = tresc.trim();
-    if (!trimmed) return;
+    if (!trimmed || (doKierowcy && !recipient)) return;
 
     const nowa: Notatka = {
       id: uuidv4(),
@@ -55,6 +77,7 @@ export function NotatkiPanel({ token, miesiac, notatki, userName, onUpdate, kana
       autor: userName,
       miesiac,
       kanal,
+      ...(doKierowcy && recipient && { driverId: recipient.driverId, driverProfileId: recipient.profileId }),
     };
     onUpdate((prev) => [nowa, ...prev]);
     // Kanał "kierowca" → powiadomienie do kierowcy (akcja notatka_kierowca,
@@ -62,6 +85,7 @@ export function NotatkiPanel({ token, miesiac, notatki, userName, onUpdate, kana
     logChange({
       workspaceId: token,
       userName,
+      ...(doKierowcy && recipient && { recipientDriverKey: recipient.driverId, recipientProfileId: recipient.profileId }),
       action: doKierowcy ? "notatka_kierowca" : "notatka",
       entity: "note",
       entityId: nowa.id,
@@ -116,6 +140,14 @@ export function NotatkiPanel({ token, miesiac, notatki, userName, onUpdate, kana
       {/* Formularz nowej notatki */}
       {formOpen && (
         <div className="mb-3 space-y-2 rounded-xl bg-surface2 border border-line p-3 animate-fade-in">
+          {doKierowcy && <label className="block text-sm text-dim">Odbiorca
+            <select className="mt-1 block w-full rounded-lg bg-input p-2 text-ink" value={selected} onChange={e => setSelected(e.target.value)}>
+              <option value="">Wybierz kierowcę</option>
+              {options.map(r => <option key={r.profileId} value={r.profileId}>{r.name}</option>)}
+            </select>
+            {recipientError ? <span role="alert">Nie udało się pobrać odbiorców. Otwórz formularz ponownie.</span> :
+              recipients && !options.length && <span>Brak przypisanych kont kierowców.</span>}
+          </label>}
           <textarea
             value={tresc}
             onChange={(e) => setTresc(e.target.value)}
@@ -144,7 +176,7 @@ export function NotatkiPanel({ token, miesiac, notatki, userName, onUpdate, kana
             </button>
             <button
               onClick={addNotatka}
-              disabled={!tresc.trim()}
+              disabled={!tresc.trim() || (doKierowcy && !recipient)}
               className="flex-1 py-2 min-h-[40px] rounded-xl bg-amber-brand text-amber-ink text-sm font-bold hover:bg-[#e09420] disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-150"
             >
               Dodaj notatkę
@@ -231,7 +263,7 @@ export function NotatkiPanel({ token, miesiac, notatki, userName, onUpdate, kana
                   </span>
                 )}
                 <span className={cn("text-[11px] text-dim/60 flex-1")}>
-                  {n.autor} · {formatCzas(n.dataUtworzenia)}
+                  {n.autor}{doKierowcy && (n.driverId && n.driverProfileId ? " · " + DRIVER_NAMES[n.driverId] : " · bez przypisania")} · {formatCzas(n.dataUtworzenia)}
                 </span>
                 <button
                   onClick={() => removeNotatka(n.id)}
