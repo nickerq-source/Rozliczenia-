@@ -46,11 +46,13 @@ Logowanie w aplikacji jest **nazwą konta bez @** — formularz dokleja domenę
 
 **Authentication → Users → Add user → Create new user** (zaznacz „Auto Confirm User"):
 
-| Email w Supabase | Konto w aplikacji | Hasło | Rola |
-|------------------|-------------------|-------|------|
-| `papiking@papitrans.local` | PapiKing | `[REDACTED]` | admin |
-| `papiminion@papitrans.local` | PapiMinion | `[REDACTED]` | admin |
-| `kier01@papitrans.local` | kier01 | `[REDACTED]` | driver |
+| Email w Supabase | Konto w aplikacji | Rola |
+|------------------|-------------------|------|
+| `papiking@papitrans.local` | PapiKing | admin |
+| `papiminion@papitrans.local` | PapiMinion | admin |
+| `kier01@papitrans.local` | kier01 | driver |
+
+Każde konto musi mieć osobne, losowe hasło przekazane przez bezpieczny kanał. Nie wpisuj haseł w instrukcji, migracjach ani historii Git. Konta utworzone z haseł opublikowanych wcześniej wymagają zmiany hasła i zakończenia poprzednich sesji w Supabase Auth.
 
 Skopiuj **UUID każdego usera** (kolumna UID).
 
