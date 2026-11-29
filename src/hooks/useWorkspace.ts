@@ -1,7 +1,7 @@
 "use client";
 
 // Hook zarządzający stanem workspace: ładowanie, autozapis z debounce
-// Zapis: próbuje Supabase API, fallback do localStorage
+// Dane finansowe pozostają w pamięci karty do czasu potwierdzenia zapisu na serwerze.
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { WorkspaceData, DaneMiesiaca, MiesiącId, Notatka, UstawieniaPodatkowe } from "@/lib/types";
@@ -12,28 +12,6 @@ import type { FleetCommand } from "@/lib/fleet-commands";
 import type { OwnerTransferCommand } from "@/lib/owner-transfers";
 
 const DEBOUNCE_MS = 500;
-
-function localKey(token: string) {
-  return `flota2026_${token}`;
-}
-
-function loadFromLocalStorage(token: string): WorkspaceData | null {
-  try {
-    const raw = localStorage.getItem(localKey(token));
-    if (!raw) return null;
-    return JSON.parse(raw) as WorkspaceData;
-  } catch {
-    return null;
-  }
-}
-
-function saveToLocalStorage(token: string, data: WorkspaceData) {
-  try {
-    localStorage.setItem(localKey(token), JSON.stringify(data));
-  } catch {
-    // Brak miejsca lub SSR — ignoruj
-  }
-}
 
 function initWorkspaceData(): WorkspaceData {
   const miesiace: Partial<Record<MiesiącId, DaneMiesiaca>> = {};
@@ -65,6 +43,7 @@ export type SaveStatus = "idle" | "saving" | "saved" | "error" | "conflict";
 export function useWorkspace(token: string) {
   const [data, setData] = useState<WorkspaceData>(initWorkspaceData());
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [fleetBusy, setFleetBusy] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -94,38 +73,41 @@ export function useWorkspace(token: string) {
 
   // Ładowanie danych przy pierwszym renderze
   useEffect(() => {
+    const request = new AbortController();
+    initialized.current = false;
+    revision.current = null;
+    setLoading(true);
+    setLoadFailed(false);
     async function load() {
       try {
-        const res = await fetch(`/api/workspace/${token}`);
-        if (res.ok) {
-          const json = await res.json();
-          const loaded = mergeWithDefaults(json.data as WorkspaceData);
-          revision.current = json.updated_at;
-          lastSaved.current = JSON.stringify(loaded);
-          setData(loaded);
-          return;
-        }
-        // 404 = nowy workspace, sprawdź localStorage
+        const res = await fetch(`/api/workspace/${token}`, { signal: request.signal, cache: "no-store" });
+        if (!res.ok) throw new Error();
+        const json = await res.json();
+        if (request.signal.aborted) return;
+        const loaded = mergeWithDefaults(json.data as WorkspaceData);
+        revision.current = json.updated_at;
+        lastSaved.current = JSON.stringify(loaded);
+        setData(loaded);
+        initialized.current = true;
       } catch {
-        // Błąd sieci — sprawdź localStorage
+        if (!request.signal.aborted) {
+          setLoadFailed(true);
+          setSaveStatus("error");
+          setSaveError("Nie udało się pobrać rozliczenia. Sprawdź połączenie i dostęp do konta.");
+        }
+      } finally {
+        if (!request.signal.aborted) setLoading(false);
       }
-
-      const local = loadFromLocalStorage(token);
-      if (local) setData(mergeWithDefaults(local));
     }
-
-    load().finally(() => {
-      setLoading(false);
-      initialized.current = true;
-    });
+    void load();
+    return () => request.abort();
   }, [token]);
 
   // Manual save and debounce share the queue and skip an already confirmed snapshot.
   const savePending = useCallback(() => {
-    if (loading || fleetInFlight.current || conflict.current) return;
+    if (!initialized.current || loading || fleetInFlight.current || conflict.current) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     const snapshot = latest.current;
-    saveToLocalStorage(token, snapshot);
     saveQueue.current = saveQueue.current.then(async () => {
       try {
         if (JSON.stringify(snapshot) !== lastSaved.current) {
@@ -140,7 +122,7 @@ export function useWorkspace(token: string) {
         setSaveStatus(conflict.current ? "conflict" : "error");
       }
     });
-  }, [loading, token, persist]);
+  }, [loading, persist]);
 
   // Autozapis z debounce 500ms po każdej zmianie danych
   useEffect(() => {
@@ -160,14 +142,13 @@ export function useWorkspace(token: string) {
 
   // Both write APIs share one revision and queue. Flush ordinary edits before a payroll command.
   const saveFleet = useCallback(async (command: FleetCommand | OwnerTransferCommand): Promise<boolean> => {
-    if (fleetInFlight.current || loading) return false;
+    if (!initialized.current || fleetInFlight.current || loading) return false;
     fleetInFlight.current = true; setFleetBusy(true); setSaveError(""); setSaveStatus("saving");
     if (saveTimer.current) clearTimeout(saveTimer.current);
     try {
       await saveQueue.current;
       const snapshot = latest.current;
       if (JSON.stringify(snapshot) !== lastSaved.current) {
-        saveToLocalStorage(token, snapshot);
         await persist(snapshot);
       }
       if (!revision.current || conflict.current) throw new Error("Dane zmieniły się. Odśwież panel przed zapisem.");
@@ -184,14 +165,14 @@ export function useWorkspace(token: string) {
       lastSaved.current = JSON.stringify(confirmed);
       latest.current = confirmed;
       ordinaryDirty.current = false;
-      setData(confirmed); saveToLocalStorage(token, confirmed); setSaveStatus("saved");
+      setData(confirmed); setSaveStatus("saved");
       return true;
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Nie udało się zapisać zmiany.");
       setSaveStatus(conflict.current ? "conflict" : "error");
       return false;
     } finally { fleetInFlight.current = false; setFleetBusy(false); }
-  }, [loading, persist, token]);
+  }, [loading, persist]);
 
   /** Aktualizuj dowolne pole w danych miesiąca */
   const updateMiesiac = useCallback(
@@ -240,5 +221,5 @@ export function useWorkspace(token: string) {
     []
   );
 
-  return { data, loading, saveStatus, saveError, fleetBusy, saveFleet, savePending, updateMiesiac, updateWorkspace, updateNotatki, updateUstawienia };
+  return { data, loading, loadFailed, saveStatus, saveError, fleetBusy, saveFleet, savePending, updateMiesiac, updateWorkspace, updateNotatki, updateUstawienia };
 }

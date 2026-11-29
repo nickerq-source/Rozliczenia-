@@ -11,7 +11,7 @@ const PUBLIC_PATHS = ["/api", "/_next", "/favicon", "/sw.js", "/papitrans-bg"];
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) {
+  if (pathname === "/notification-destination.js" || PUBLIC_PATHS.some((p) => pathname.startsWith(p))) {
     return NextResponse.next();
   }
 

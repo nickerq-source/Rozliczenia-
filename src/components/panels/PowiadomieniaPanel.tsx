@@ -18,6 +18,7 @@ import {
   IconChevronDown,
 } from "../ui/icons";
 import { cn } from "@/lib/utils";
+import { notificationDestination } from "../../../public/notification-destination";
 
 interface NotificationRow {
   id: string;
@@ -157,35 +158,39 @@ export function PowiadomieniaPanel({ token, userName }: Props) {
         if (!ok) alert("Nie udało się włączyć powiadomień — sprawdź zgodę w przeglądarce.");
       }
       await loadDiagnostics();
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Nie udało się zmienić ustawień powiadomień.");
     } finally {
       setBusy(false);
     }
   }
 
   async function markAllRead() {
-    setHistory((prev) => prev.map((n) => ({ ...n, read: true })));
     try {
-      await fetch(`/api/notifications/${token}`, {
+      const res = await fetch(`/api/notifications/${token}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "read" }),
       });
+      if (!res.ok) throw new Error();
+      setHistory((prev) => prev.map((n) => ({ ...n, read: true })));
     } catch {
-      // ignoruj
+      setLoadError("Nie udało się oznaczyć powiadomień jako przeczytane.");
     }
   }
 
   async function clearHistory() {
     if (!window.confirm("Wyczyścić historię powiadomień?")) return;
     try {
-      await fetch(`/api/notifications/${token}`, {
+      const res = await fetch(`/api/notifications/${token}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "clear" }),
       });
+      if (!res.ok) throw new Error();
       setHistory([]);
     } catch {
-      // ignoruj
+      setLoadError("Nie udało się wyczyścić historii powiadomień.");
     }
   }
 
@@ -245,6 +250,7 @@ export function PowiadomieniaPanel({ token, userName }: Props) {
 
   const unread = history.filter((n) => !n.read).length;
   const latest = history[0];
+  const latestDestination = notificationDestination(latest?.url);
 
   return (
     <Card>
@@ -341,7 +347,7 @@ export function PowiadomieniaPanel({ token, userName }: Props) {
         <button
           type="button"
           onClick={() =>
-            latest.url ? window.location.assign(latest.url) : setRozwiniete(true)
+            latestDestination ? window.location.assign(latestDestination) : setRozwiniete(true)
           }
           className="mt-2 w-full text-left flex items-start gap-2 rounded-lg bg-surface2 px-3 py-2 hover:bg-surface transition-colors"
         >
@@ -350,7 +356,7 @@ export function PowiadomieniaPanel({ token, userName }: Props) {
             <p className="text-xs text-ink leading-snug truncate">{latest.description}</p>
             <p className="text-[11px] text-dim/60 mt-0.5">
               {relativeTime(latest.created_at)}
-              {latest.url && <span className="text-amber-brand"> · kliknij, aby otworzyć</span>}
+              {latestDestination && <span className="text-amber-brand"> · kliknij, aby otworzyć</span>}
             </p>
           </div>
         </button>
@@ -442,12 +448,13 @@ export function PowiadomieniaPanel({ token, userName }: Props) {
               )}
               <div className="space-y-1.5 max-h-80 overflow-y-auto">
                 {history.map((n) => {
-                  const klikalne = !!n.url;
+                  const destination = notificationDestination(n.url);
+                  const klikalne = destination !== null;
                   const Wrapper = klikalne ? "button" : "div";
                   return (
                     <Wrapper
                       key={n.id}
-                      onClick={klikalne ? () => window.location.assign(n.url!) : undefined}
+                      onClick={destination ? () => window.location.assign(destination) : undefined}
                       className={cn(
                         "w-full text-left flex items-start gap-2 rounded-lg bg-surface2 px-3 py-2 transition-colors",
                         !n.read && "border-l-2 border-l-amber-brand",

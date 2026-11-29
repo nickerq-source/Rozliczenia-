@@ -3,8 +3,7 @@
 // Panel logistyka: zakładki miesięczne i rozliczenie według ustawień administratora. Read-only.
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { getBrowserSupabase } from "@/lib/supabase-browser";
+import { logoutPrivateSession } from "@/lib/private-session";
 import { formatZl } from "@/lib/business-logic";
 import { POLSKIE_MIESIACE, getDefaultMonth } from "@/lib/dates";
 import { RozliczenieLogistyka } from "@/lib/logistyk";
@@ -23,7 +22,6 @@ function procent(value: number): string {
 }
 
 export function LogistykView({ name }: { name: string }) {
-  const router = useRouter();
   const [miesiace, setMiesiace] = useState<RozliczenieLogistyka[] | null>(null);
   const [razemOkres, setRazemOkres] = useState(0);
   const [error, setError] = useState(false);
@@ -48,10 +46,7 @@ export function LogistykView({ name }: { name: string }) {
     })();
   }, []);
 
-  async function wyloguj() {
-    await getBrowserSupabase().auth.signOut();
-    router.push("/login");
-  }
+  const wyloguj = logoutPrivateSession;
 
   const wybrany = useMemo(
     () => (aktywna === "wszystko" ? null : miesiace?.find((m) => m.miesiac === aktywna) ?? null),

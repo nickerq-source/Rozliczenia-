@@ -126,7 +126,7 @@ interface Props {
 }
 
 export function WorkspaceView({ token, initialUserName, isAdmin = false }: Props) {
-  const { data, loading, saveStatus, saveError, fleetBusy, saveFleet, savePending, updateMiesiac, updateWorkspace, updateNotatki, updateUstawienia } = useWorkspace(token);
+  const { data, loading, loadFailed, saveStatus, saveError, fleetBusy, saveFleet, savePending, updateMiesiac, updateWorkspace, updateNotatki, updateUstawienia } = useWorkspace(token);
   const [location, setLocation] = useState<AdminLocation>(() => readAdminLocation(""));
   const [classic, setClassic] = useState(false);
   const useMenu = isAdmin && !classic;
@@ -229,7 +229,7 @@ export function WorkspaceView({ token, initialUserName, isAdmin = false }: Props
   );
 
   const swipeHandlers = useSwipeNavigation({
-    enabled: !loading && companyVisible,
+    enabled: !loading && !loadFailed && companyVisible,
     onSwipeLeft: () => przelaczSwipe(1),
     onSwipeRight: () => przelaczSwipe(-1),
   });
@@ -403,10 +403,10 @@ export function WorkspaceView({ token, initialUserName, isAdmin = false }: Props
           {...swipeHandlers}
           className={`app-swipe-surface mx-auto px-3 sm:px-6 py-4 space-y-4 pb-0 ${useMenu ? location.area === 'firma' || location.area === 'kierowcy' && location.driver ? 'max-w-[680px] lg:max-w-[960px]' : 'max-w-[680px]' : 'max-w-[480px]'}`}
         >
-          {saveError && <div role="alert" className="rounded-lg border border-red-400/40 bg-surface p-3 text-sm text-red-300">{saveError}{saveStatus === "conflict" && <button className="mt-2 block underline" onClick={() => { if (window.confirm("Odświeżyć dane? Niezapisane zmiany pozostaną tylko w lokalnej kopii odzyskiwania.")) window.location.reload(); }}>Odśwież dane</button>}</div>}
+          {saveError && <div role="alert" className="rounded-lg border border-red-400/40 bg-surface p-3 text-sm text-red-300">{saveError}{saveStatus === "conflict" && <button className="mt-2 block underline" onClick={() => { if (window.confirm("Odświeżyć dane? Niezapisane zmiany w tej karcie zostaną utracone.")) window.location.reload(); }}>Odśwież dane</button>}</div>}
           {loading ? (
             <LoadingSkeleton />
-          ) : (
+          ) : loadFailed ? <button className="underline" onClick={() => window.location.reload()}>Spróbuj ponownie</button> : (
             <>
               {useMenu && (location.area === "start" || location.area === "kierowcy" && !location.driver) && <AdminChoices location={location} onChange={choose} />}
               {useMenu && location.area === "kierowcy" && location.driver && <div className="grid gap-5 lg:grid-cols-[200px_minmax(0,1fr)]">

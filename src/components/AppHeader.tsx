@@ -1,11 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { SaveStatusBadge } from "./ui/SaveStatus";
 import { SaveStatus } from "@/hooks/useWorkspace";
 import { TabSwitch, TabName } from "./TabSwitch";
 import { IconTruck, IconLock, IconLogout } from "./ui/icons";
-import { getBrowserSupabase } from "@/lib/supabase-browser";
+import { logoutPrivateSession } from "@/lib/private-session";
 import { POLSKIE_MIESIACE, MIESIACE_ZAKRESU } from "@/lib/dates";
 import { MiesiącId } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -34,7 +33,6 @@ export function AppHeader({
   lockedMonths = [],
   navigation,
 }: AppHeaderProps) {
-  const router = useRouter();
   const monthStrip = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const strip = monthStrip.current;
@@ -42,15 +40,6 @@ export function AppHeader({
     if (strip && selected) strip.scrollLeft = Math.max(0, selected.offsetLeft - strip.offsetLeft - strip.clientWidth / 2 + selected.offsetWidth / 2);
   }, [aktywnyMiesiac]);
 
-  async function logout() {
-    try {
-      await getBrowserSupabase().auth.signOut();
-    } catch {
-      // brak konfiguracji — i tak przejdź na login
-    }
-    router.push("/login");
-    router.refresh();
-  }
 
   return (
     <>
@@ -80,7 +69,7 @@ export function AppHeader({
                 <span className="text-xs text-dim hidden sm:inline">{userName}</span>
               )}
               <button
-                onClick={logout}
+                onClick={logoutPrivateSession}
                 title="Wyloguj"
                 className="p-1.5 rounded-lg text-dim hover:text-ink hover:bg-surface2 transition-colors"
               >
