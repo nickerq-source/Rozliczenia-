@@ -51,7 +51,7 @@ export const DRIVER_TRANSLATIONS = {
       paid: "Wypłacone",
       unpaid: "Niewypłacone",
       earnedMinusDeductions: "zarobek {earned} − obciążenia {deductions}",
-      workSummary: "{days} dni pracy · {loops} kółek · soboty {saturdays}/4",
+      workSummary: "{days} dni pracy · {loops} · soboty {saturdays}/4",
       premium: "premia",
       unpaidWeekdayLeave: "Wolne bezpłatne Pon–Pt:",
       extrasBlocked: "— premia i dodatki niedzielne zablokowane",
@@ -72,7 +72,7 @@ export const DRIVER_TRANSLATIONS = {
       daysToCheck: "dni do sprawdzenia",
     },
     day: {
-      loops: "kółek",
+      loops: { one: "kółko", few: "kółka", other: "kółek" },
       ordersShort: "zlec.",
       sundayBonus: "+niedziela",
       training: "szkolenie",
@@ -84,7 +84,7 @@ export const DRIVER_TRANSLATIONS = {
       waiting: "czeka",
       fixed: "ok",
       rejected: "Twoje zgłoszenie zostało odrzucone przez biuro.",
-      reported: "Zgłoszono: {old} → {next} kółek",
+      reported: "Zgłoszono: {old} → {next}",
       wasFree: "Ten dzień jest oznaczony jako {dayType}. Jeśli pracowałeś — podaj liczbę kółek.",
       shouldBeLoops: "Powinno być kółek:",
       workedLoops: "Pracowałem — kółek:",
@@ -306,7 +306,7 @@ export const DRIVER_TRANSLATIONS = {
       paid: "Выплачено",
       unpaid: "Не выплачено",
       earnedMinusDeductions: "заработок {earned} − удержания {deductions}",
-      workSummary: "{days} рабочих дней · {loops} рейсов · субботы {saturdays}/4",
+      workSummary: "{days} рабочих дней · {loops} · субботы {saturdays}/4",
       premium: "премия",
       unpaidWeekdayLeave: "Неоплач. выходные Пн–Пт:",
       extrasBlocked: "— премия и воскресные доплаты заблокированы",
@@ -327,7 +327,7 @@ export const DRIVER_TRANSLATIONS = {
       daysToCheck: "дней для проверки",
     },
     day: {
-      loops: "рейсов",
+      loops: { one: "рейс", few: "рейса", other: "рейсов" },
       ordersShort: "заяв.",
       sundayBonus: "+воскресенье",
       training: "обучение",
@@ -339,7 +339,7 @@ export const DRIVER_TRANSLATIONS = {
       waiting: "ожидает",
       fixed: "ок",
       rejected: "Твоя заявка была отклонена офисом.",
-      reported: "Сообщено: {old} → {next} рейсов",
+      reported: "Сообщено: {old} → {next}",
       wasFree: "Этот день отмечен как {dayType}. Если ты работал — укажи количество рейсов.",
       shouldBeLoops: "Должно быть рейсов:",
       workedLoops: "Я работал — рейсов:",
@@ -523,6 +523,14 @@ export const DRIVER_TRANSLATIONS = {
 
 export function driverTexts(lang: DriverLanguage) {
   return DRIVER_TRANSLATIONS[normalizeDriverLanguage(lang)] ?? DRIVER_TRANSLATIONS.pl;
+}
+
+const loopPluralRules = { pl: new Intl.PluralRules("pl"), ru: new Intl.PluralRules("ru") };
+
+export function driverLoopUnit(lang: DriverLanguage, count: number): string {
+  const category = loopPluralRules[lang].select(count);
+  const forms = driverTexts(lang).day.loops;
+  return category === "one" || category === "few" ? forms[category] : forms.other;
 }
 
 export function replaceVars(text: string, vars: Record<string, string | number>): string {

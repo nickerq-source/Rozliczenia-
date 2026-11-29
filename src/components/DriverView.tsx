@@ -31,6 +31,7 @@ import { LegendaWyplaty } from "./LegendaWyplaty";
 import {
   DRIVER_LANGUAGE_STORAGE_KEY,
   DriverLanguage,
+  driverLoopUnit,
   driverMonthName,
   driverTexts,
   driverWeekdayShort,
@@ -564,7 +565,7 @@ function MiesiacKarta({
         <p className="text-xs text-dim mt-0.5">
           {replaceVars(t.payout.workSummary, {
             days: m.dniPracy,
-            loops: m.kolka,
+            loops: `${m.kolka} ${driverLoopUnit(lang, m.kolka)}`,
             Saturdays: m.liczbaSobot,
             saturdays: m.liczbaSobot,
           })}
@@ -778,7 +779,7 @@ function DzienWiersz({
           ) : (
             <p className="text-sm text-ink">
               {dzienMaKolka && (
-                <><span className="font-semibold text-white">{d.kolka}</span> {t.day.loops}</>
+                <><span className="font-semibold text-white">{d.kolka}</span> {driverLoopUnit(lang, d.kolka)}</>
               )}
               {dzienMaZlecenia && (d.zlecenia > 0 || d.kwotaZlecen > 0) && (
                 <span className="text-amber-brand text-xs">
@@ -850,7 +851,7 @@ function DzienWiersz({
       )}
       {st === "zgloszony" && zgloszenie?.kolkaProponowane !== undefined && (
         <p className="mt-1 text-[11px] text-amber-brand/90">
-          {replaceVars(t.day.reported, { old: zgloszenie.kolkaSystem, next: zgloszenie.kolkaProponowane })}
+          {replaceVars(t.day.reported, { old: zgloszenie.kolkaSystem, next: `${zgloszenie.kolkaProponowane} ${driverLoopUnit(lang, zgloszenie.kolkaProponowane)}` })}
           {zgloszenie.uwaga ? ` — „${zgloszenie.uwaga}”` : ""}
         </p>
       )}
