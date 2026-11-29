@@ -12,7 +12,8 @@ export function PrivateSessionGuard() {
     };
     window.addEventListener("pageshow", onPageShow);
     const session = process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-      ? getBrowserSupabase().auth.onAuthStateChange((event) => {
+      ? getBrowserSupabase().auth.onAuthStateChange((event, current) => {
+      if (event === "INITIAL_SESSION" && !current) clearPrivateData();
       if (event === "SIGNED_OUT") {
         clearPrivateData();
         if (window.location.pathname !== "/login") window.location.replace("/login");

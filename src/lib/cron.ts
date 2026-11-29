@@ -7,7 +7,7 @@ import { getWebPush } from "./webpush";
 /** Vercel Cron wysyła Authorization: Bearer {CRON_SECRET} */
 export function cronAuthorized(req: NextRequest): boolean {
   const secret = process.env.CRON_SECRET;
-  if (!secret) return true; // brak sekretu = brak ochrony (lokalny dev)
+  if (!secret || !secret.trim() || secret !== secret.trim()) return false;
   return req.headers.get("authorization") === `Bearer ${secret}`;
 }
 
@@ -32,8 +32,10 @@ export async function notifyWorkspace(
 
   const { data: subs } = await admin
     .from("push_subscriptions")
-    .select("id, subscription")
-    .eq("workspace_id", workspaceId);
+    .select("id, subscription, profiles!inner(id)")
+    .eq("workspace_id", workspaceId)
+    .eq("profiles.workspace_id", workspaceId)
+    .eq("profiles.role", "admin");
   if (!subs?.length) return 0;
 
   const payload = JSON.stringify({ title: "PapiTrans", body: description, url: "/dashboard" });

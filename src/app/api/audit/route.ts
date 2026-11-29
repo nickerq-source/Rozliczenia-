@@ -3,6 +3,7 @@ import { getSessionProfile } from "@/lib/supabase-server";
 import { getAdminSupabase } from "@/lib/supabase-admin";
 import { getWebPush } from "@/lib/webpush";
 import { czyWidoczneDlaKierowcy } from "@/lib/driver-visibility";
+import { notificationDestination } from "../../../../public/notification-destination";
 
 export const runtime = "nodejs";
 
@@ -33,6 +34,7 @@ export async function POST(req: NextRequest) {
   if (!profile) {
     return NextResponse.json({ error: "Brak sesji" }, { status: 401 });
   }
+  if (profile.role !== "admin") return NextResponse.json({ error: "Brak dostępu" }, { status: 403 });
 
   let body: {
     action?: string;
@@ -50,7 +52,8 @@ export async function POST(req: NextRequest) {
   }
 
   const { action = "zmiana", entity = "workspace", entityId, oldValue, newValue } = body;
-  const url = body.url ?? "/dashboard";
+  const url = notificationDestination(body.url ?? "/dashboard");
+  if (!url) return NextResponse.json({ error: "Nieprawidłowy adres powiadomienia." }, { status: 400 });
   const description = body.description ?? "";
   if (!description) {
     return NextResponse.json({ error: "Brak description" }, { status: 400 });
