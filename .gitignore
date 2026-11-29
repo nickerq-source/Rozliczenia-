@@ -14,6 +14,12 @@
 /coverage
 /tmp/invoice-ui/
 /tmp/pdfs/
+/.codex-remote-attachments/
+# Local regression evidence transcribed from real invoices; never publish.
+/tests/fixtures/zabka-*.json
+/tests/invoice-pipeline.test.cjs
+/tests/invoice-preview-harness.tsx
+/scripts/test-invoice-ui.cjs
 
 # next.js
 /.next/

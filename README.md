@@ -26,6 +26,10 @@ push i automatyką statusów faktur.
 
 ## 🚀 Wdrożenie krok po kroku
 
+W istniejącej instalacji zobacz [kolejność aktualizacji bazy 015 i 016](supabase/RELEASE-015.md).
+Produkcja wymaga obu migracji. Odczyt katalogu przez `npm run check:release-schema`
+nie zmienia danych i nie zastępuje sprawdzenia uprawnień i powiązań kont.
+
 ### 1. Utwórz projekt Supabase
 
 1. [supabase.com](https://supabase.com) → **New project** (np. `papitrans`, region Frankfurt)

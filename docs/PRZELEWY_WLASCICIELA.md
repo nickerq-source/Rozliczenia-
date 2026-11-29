@@ -11,5 +11,5 @@ Menu główne → Podatki. Domyślny widok dotyczy działu transportu, nie dekla
 ## Zmienione pliki
 
 - Panel i nawigacja: `src/components/admin/TransportTaxPanel.tsx`, `src/components/tabs/PodatkiDoZaplatyTab.tsx`, `src/components/WorkspaceView.tsx`.
-- Dane i zapis: `src/lib/types.ts`, `src/lib/owner-transfers.ts`, `src/app/api/admin/owner-transfers/route.ts`, `src/hooks/useWorkspace.ts`, `src/app/api/workspace/[token]/route.ts`.
+- Dane i zapis: `src/lib/types.ts`, `src/lib/owner-transfers.ts`, `src/app/api/admin/owner-transfers/route.ts`, `src/hooks/useWorkspace.ts`, `src/lib/workspace-save.ts`.
 - Testy: `tests/owner-transfers.test.cjs`, `scripts/audit-financial-reports.cjs`, `scripts/test-admin-workspace-ui.cjs`.

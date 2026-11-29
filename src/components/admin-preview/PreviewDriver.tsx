@@ -18,13 +18,14 @@ const amount = (value: string) => value.trim() === "" ? null : Number(value.repl
 const validAmount = (n: number | null) => n === null || (Number.isFinite(n) && n >= 0 && n <= 1000000);
 const line = (label: string, value: string) => <div className="pv-row"><span>{label}</span><strong>{value}</strong></div>;
 
-export function PreviewDriver({ driver, part, onPart, month, dane, available, settings, drafts, onDrafts, onCompany, live, embedded }: {
+export function PreviewDriver({ driver, part, onPart, month, dane, months, available, settings, drafts, onDrafts, onCompany, live, embedded }: {
   embedded?: boolean;
   driver: PreviewDriverId;
   part: PreviewLocation["part"];
   onPart: (part: PreviewLocation["part"]) => void;
   month: MiesiącId;
   dane: DaneMiesiaca;
+  months: Partial<Record<number, DaneMiesiaca>>;
   available: boolean;
   settings: UstawieniaPodatkowe;
   drafts: PreviewDay[];
@@ -38,8 +39,8 @@ export function PreviewDriver({ driver, part, onPart, month, dane, available, se
   const editor = useRef<HTMLFormElement>(null);
   const dayDetails = useRef<HTMLElement>(null);
   const isTrial = driver === "rafal";
-  const salary = obliczWynagrodzenie(month, dane.dni);
-  const result = obliczWynikMiesiaca(month, dane, settings);
+  const salary = obliczWynagrodzenie(month, dane.dni, months);
+  const result = obliczWynikMiesiaca(month, dane, settings, months);
   const entries = previewDriverEntries(dane, driver);
   const days = getDniMiesiaca(month);
   const trialComplete = drafts.length > 0 && drafts.every(d => previewDayNet(d) !== null);

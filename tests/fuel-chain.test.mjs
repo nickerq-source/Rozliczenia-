@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  DEFAULT_FUEL_VEHICLE,
-  recalculateFuelChain,
-} from "../src/lib/recalculate-fuel-chain.ts";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+require("./helpers/register-ts.cjs");
+const { DEFAULT_FUEL_VEHICLE, recalculateFuelChain } = require("../src/lib/recalculate-fuel-chain.ts");
 
 const vehicle = DEFAULT_FUEL_VEHICLE;
 

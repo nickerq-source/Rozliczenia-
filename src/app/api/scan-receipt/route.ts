@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
-import { getSessionProfile } from "@/lib/supabase-server";
+import { getBoundSessionProfile } from "@/lib/driver-binding-server";
 import { VatRate } from "@/lib/types";
 import { getAnthropicApiKey } from "@/lib/anthropic-key";
 import { normalizeMileageAi, parseMileageFromText } from "@/lib/mileage-ocr";
@@ -551,9 +551,9 @@ async function readImageFromRequest(req: NextRequest): Promise<{
 }
 
 export async function POST(req: NextRequest) {
-  const profile = await getSessionProfile();
+  const profile = await getBoundSessionProfile();
   if (!profile) return NextResponse.json({ error: "Brak sesji" }, { status: 401 });
-  if (profile.role !== "admin" && profile.role !== "driver") {
+  if (profile.role !== "admin" && !profile.driverOwner) {
     return NextResponse.json({ error: "Brak dostępu" }, { status: 403 });
   }
 

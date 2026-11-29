@@ -1,0 +1,137 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- Run the application modules on synthetic data. */
+require("./helpers/register-ts.cjs");
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { domyslneDaneMiesiaca, obliczWynikMiesiaca, formatZl } = require("../src/lib/business-logic.ts");
+const { getUstawienia, podatkiMiesiaca } = require("../src/lib/tax.ts");
+const { driverOperatingCosts } = require("../src/lib/driver-costs.ts");
+const { saveInvoicePreview } = require("../src/lib/invoice-import.ts");
+const { settleInvoiceRows } = require("../src/lib/invoice-settlement.ts");
+const { logisticsCurrentMonth, logisticsStatement, obliczLogistyka } = require("../src/lib/logistyk.ts");
+const { podsumujSaldo, tekstRozliczeniaMiesiaca, udzialDrugiej, zbierzPozycjeMiesiaca } = require("../src/lib/rozliczenie-5050.ts");
+
+const zenia = "YEVHENII PITIANIN", rafal = "RAFAL GUSTAB";
+const round = n => Math.round(n * 100) / 100;
+function mixedInvoice(driverNames) {
+  const row = (driverName, orderNumber, orderKind, cost, notes) => ({
+    driverName, orderNumber, orderKind, cost, notes, date: "2026-11-02", vehicleType: "4/10", km: 10,
+  });
+  const rows = [row(zenia, "1/I", "I", 1000, "Transport"), row(rafal, "2/I", "I", 1000, "Transport"),
+    row(zenia, "3/D", "D", 500, "Trasa"), row(zenia, "4/I", "I", 200, "Dodatek")];
+  const result = settleInvoiceRows(rows, { driverName: driverNames[0], driverNames, vehicleType: "4/10",
+    dateFrom: "2026-11-01", dateTo: "2026-11-30" });
+  return { id: "pdf", kwota: 0, pdfImport: saveInvoicePreview(result, "test.pdf", "test") };
+}
+function setup(driverNames) {
+  const month = domyslneDaneMiesiaca(11);
+  month.faktury = [mixedInvoice(driverNames), { id: "other", kwota: 24000 }];
+  return { month, data: { miesiace: { 11: month } } };
+}
+
+test("mixed PDF: only booked orders of Żenia reduce profit; the invoice and Rafał are unchanged", () => {
+  for (const [names, booked] of [[[rafal], 0], [[rafal, zenia], 1000], [[zenia], 1000]]) {
+    const { month, data } = setup(names);
+    const before = structuredClone(month);
+    const cash = podatkiMiesiaca(data, 11).cashflowPoPodatkach;
+    const r = obliczLogistyka(data, 11);
+    assert.deepEqual([r.zleceniaZeniNetto, r.zleceniaZeniOdjeteOdPodstawy, r.prowizja12], [booked, booked, booked * .12]);
+    assert.equal(r.prowizja5, round((cash - booked) * .05));
+    assert.deepEqual(month, before);
+  }
+});
+
+test("empty booked rows are authoritative; legacy imports with only source rows obey sale filters", () => {
+  for (const [names, expected] of [[[rafal], 0], [[zenia], 1000]]) {
+    const { month, data } = setup(names);
+    const pdf = month.faktury[0].pdfImport;
+    pdf.pozycjeUwzglednione = [];
+    assert.equal(obliczLogistyka(data, 11).zleceniaZeniNetto, 0);
+    delete pdf.pozycjeUwzglednione;
+    assert.equal(obliczLogistyka(data, 11).zleceniaZeniNetto, expected);
+  }
+});
+
+test("0% from orders has exactly the same financial effect as disabling order commission", () => {
+  const { month, data } = setup([zenia, rafal]);
+  const amounts = settings => {
+    month.logistykUstawienia = settings;
+    const r = obliczLogistyka(data, 11);
+    return [r.prowizja12, r.zleceniaZeniOdjeteOdPodstawy, r.podstawa5, r.prowizja5, r.razem];
+  };
+  const zero = amounts({ prowizjaZlecenProcent: 0 });
+  assert.deepEqual(zero, amounts({ liczProwizjeZlecen: false }));
+  assert.deepEqual(zero.slice(0, 2), [0, 0]);
+  assert.equal(zero[2], podatkiMiesiaca(data, 11).cashflowPoPodatkach);
+});
+
+test("role payload omits profit fields, including per-car commission, for disabled and zero rates", () => {
+  const { month, data } = setup([zenia]);
+  for (const settings of [{ liczProwizjeNaCzysto: false }, { prowizjaNaCzystoProcent: 0 }]) {
+    month.logistykUstawienia = settings;
+    const rows = JSON.parse(JSON.stringify(logisticsStatement(data, 11))).miesiace;
+    const hidden = rows.find(r => r.miesiac === 11);
+    for (const key of ["naCzysto", "podstawa5", "prowizja5", "zleceniaZeniOdjeteOdPodstawy"]) assert.ok(!(key in hidden));
+    assert.ok(hidden.perAuto.every(car => !("prowizja5" in car)));
+    assert.equal(hidden.razem, hidden.prowizja12 + hidden.autaBonus);
+    assert.ok("naCzysto" in rows.find(r => r.miesiac === 10));
+  }
+});
+
+test("November, December tab and year forecast have distinct totals up to the Warsaw month boundary", () => {
+  const run = date => logisticsStatement({ miesiace: {} }, logisticsCurrentMonth(new Date(date)));
+  const nov = run("2026-11-30T22:59:59Z");
+  assert.equal(nov.razemOkres, 2400);
+  assert.equal(nov.prognozaRoczna, 3000);
+  assert.deepEqual(nov.miesiace.map(r => r.nalezneNarastajaco), [600, 1200, 1800, 2400, 2400]);
+  const dec = nov.miesiace.at(-1);
+  assert.deepEqual([dec.miesiac, dec.prognoza, dec.autaBonus], [12, true, 600]);
+  const arrived = run("2026-11-30T23:00:00Z");
+  assert.equal(arrived.razemOkres, 3000);
+  assert.equal(arrived.miesiace.at(-1).prognoza, false);
+});
+
+function costs(m, vehicles) {
+  const settings = getUstawienia({ miesiace: { 11: m } });
+  const company = obliczWynikMiesiaca(11, m, settings);
+  const rows = ["zenia", "rafal"].map(d => driverOperatingCosts(m, company, d, settings, vehicles));
+  assert.equal(round(rows[0].total + rows[1].total), company.kosztyOperacyjne);
+  for (const [key, total] of [["leasing", company.leasing], ["fuel", company.paliwo], ["other", company.inne]]) {
+    assert.equal(round(rows[0][key] + rows[1][key]), total);
+  }
+  return rows;
+}
+test("company and profiles: 2,300 legacy + 1,230 Rafał reconcile to 9,320.28; no lease from payroll alone", () => {
+  const m = domyslneDaneMiesiaca(11);
+  assert.deepEqual(costs(m).map(r => [r.leasing, r.total]), [[0, 0], [0, 5790.28]]);
+  m.inneKoszty = [{ id: "r", kategoria: "leasing", koszt: 1000, amountMode: "netto", driverId: "rafal" }];
+  assert.deepEqual(costs(m).map(r => [r.leasing, r.total]), [[2300, 2300], [1230, 7020.28]]);
+  m.inneKoszty.push({ id: "z", kategoria: "leasing", koszt: 850 });
+  assert.deepEqual(costs(m).map(r => r.leasing), [850, 1230]);
+});
+
+test("activity only on Rafał's vehicle enables the company legacy lease; pending fuel does not", () => {
+  const m = domyslneDaneMiesiaca(11);
+  const vehicles = [{ id: "r", driverId: "rafal" }];
+  m.tankowanie = [{ vehicleId: "r", koszt: 250.41, status: "pending" }];
+  assert.deepEqual(costs(m, vehicles).map(r => r.leasing), [0, 0]);
+  m.tankowanie[0].status = "approved";
+  m.inneKoszty = [{ driverId: "rafal", koszt: 57.13 }];
+  assert.deepEqual(costs(m, vehicles).map(r => [r.leasing, r.fuel, r.other]), [[2300, 0, 0], [0, 250.41, 57.13]]);
+});
+
+test("50/50: closed text uses the saved transfer, not a new debt or recomputed amount; reopening restores live balance", () => {
+  const m = domyslneDaneMiesiaca(11);
+  const settings = getUstawienia({ miesiace: { 11: m } });
+  m.inneKoszty = [{ id: "a", koszt: 1000, paidBy: "Artur" }];
+  const rows = () => zbierzPozycjeMiesiaca(m, settings, 11);
+  const message = () => tekstRozliczeniaMiesiaca(m.zamkniety, podsumujSaldo(rows()), formatZl);
+  assert.match(message(), /Damian oddaje Arturowi: 500,00/);
+  m.zamkniety = { locked: true, saldo5050: { kto: "damian_arturowi", ile: 500 } };
+  m.inneKoszty[0].koszt = 1300;
+  assert.match(message(), /Damian oddał Arturowi 500,00/);
+  assert.doesNotMatch(udzialDrugiej(rows()[0]).tekst, /oddać|oddaje/);
+  m.zamkniety.locked = false;
+  assert.match(message(), /Damian oddaje Arturowi: 650,00/);
+  m.zamkniety = { locked: true };
+  assert.match(message(), /Brak przelewu/);
+});

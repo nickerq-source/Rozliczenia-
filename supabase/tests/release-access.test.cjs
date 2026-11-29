@@ -13,6 +13,7 @@ const catalog = sql("supabase/checks/015_catalog.sql");
 const gate = sql("supabase/checks/015_postconditions.sql");
 const onboard = sql("supabase/operations/015_onboard_rafal.sql");
 const preActivation = sql("supabase/checks/015_rafal_pre_activation.sql");
+const decisionMigration = sql("supabase/migrations/016_driver_decision.sql");
 const value = async (db, q, params = []) => Object.values((await db.query(q, params)).rows[0])[0];
 const as = (db, role, id, fn) => db.transaction(async tx => {
   assert.ok(["authenticated", "service_role"].includes(role));
@@ -86,6 +87,33 @@ async function prepare(db, snapshot) {
     VALUES ($1,$2,'Owner','{"endpoint":"https://push.example.invalid/legacy"}')`,[ws,owner]);
   return { ws,other,owner,partner,z,l,dz,foreign };
 }
+
+test("016 after 015: admin decision, audit and recipient-less notice commit once or roll back together", async () => {
+  const db = new PGlite();
+  try {
+    const { ws, other, owner, z } = await prepare(db, "current");
+    await db.exec(migration);
+    await db.exec(gate);
+    await db.exec(decisionMigration);
+    const signature = "public.commit_driver_decision(uuid,uuid,timestamptz,jsonb,jsonb)";
+    for (const role of ["anon","authenticated","service_role"])
+      assert.equal(await value(db, "select has_function_privilege($1,$2,'execute')",[role,signature]),role==="service_role");
+    const rev = await value(db, "select updated_at::text from public.workspaces where id=$1",[ws]);
+    const event = {action:"test_decision",entity:"cost",id:"test",before:{},after:{approved:true},description:"Test",url:"/admin"};
+    const call = (workspace,actor,revision,data,audit) => as(db,"service_role",null,
+      tx => value(tx,"select public.commit_driver_decision($1,$2,$3,$4::jsonb,$5::jsonb)::text",
+        [workspace,actor,revision,JSON.stringify(data),JSON.stringify(audit)]));
+    await assert.rejects(call(ws,z,rev,{},event));
+    await assert.rejects(call(other,owner,rev,{},event));
+    const confirmed = await call(ws,owner,rev,{n:1},event);
+    assert.ok(confirmed && confirmed!==rev);
+    assert.equal(await call(ws,owner,rev,{n:2},event),null);
+    await assert.rejects(call(ws,owner,confirmed,{n:3},{...event,description:null}));
+    assert.deepEqual(await value(db,"select data from public.workspaces where id=$1",[ws]),{n:1});
+    assert.equal(await value(db,"select count(*)::int from public.audit_log where action='test_decision'"),1);
+    assert.equal(await value(db,"select count(*)::int from public.notifications_log where action='test_decision' and recipient_profile_id is null"),1);
+  } finally { await db.close(); }
+});
 
 for (const snapshot of ["current","legacy-trigger","legacy-base"]) test("upgrade and role contracts: " + snapshot, async () => {
   const db = new PGlite(); // no URL, socket, environment credentials or disk database

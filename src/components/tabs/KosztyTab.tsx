@@ -1,5 +1,7 @@
 "use client";
 
+import { allocateShares, podsumujSaldo, splitPrivateCost, tekstRozliczeniaMiesiaca, zbierzPozycjeMiesiaca } from "@/lib/rozliczenie-5050";
+
 // Zakładka Koszty — sekcje: Dni kierowcy, Tankowanie, Inne koszty, Leasing
 
 import type { ReactNode } from "react";
@@ -68,6 +70,8 @@ import {
   IconMoneybag,
   IconPlus,
 } from "../ui/icons";
+import { currentDayReport } from "@/lib/day-confirmation";
+import type { Approval } from "@/lib/driver-approval";
 import { logChange } from "@/lib/audit";
 import { SkanParagonu } from "../SkanParagonu";
 import { Rozliczenie5050Panel } from "../Rozliczenie5050Panel";
@@ -90,7 +94,7 @@ interface Props {
   saveStatus?: import("@/hooks/useWorkspace").SaveStatus;
   // Id zgłoszenia z deep-linku powiadomienia — podświetlamy dzień
   focusZgloszenieId?: string | null;
-  onMoveTankowanie?: (id: string, targetMonth: MiesiącId, patch: Partial<WpisTankowania>) => boolean;
+  saveDecision?: (command: Approval) => Promise<boolean>;
 }
 
 // Bursztynowa pill z datą wpisu
@@ -924,7 +928,7 @@ function FuelStatsPanel({
 
 
 
-export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia, wszystkieMiesiace, vehicles, saveStatus, focusZgloszenieId, onMoveTankowanie, section, payrollAction }: Props) {
+export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia, wszystkieMiesiace, vehicles, saveStatus, focusZgloszenieId, saveDecision, section, payrollAction }: Props) {
   const fuelVehicles = useMemo(
     () => (vehicles?.length ? vehicles : [DEFAULT_FUEL_VEHICLE]),
     [vehicles]
@@ -1424,52 +1428,24 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
     premia,
     wolneBezplatneRobocze,
     dodatkiZablokowaneOdLipca,
-  } = obliczWynagrodzenie(miesiac, dane.dni);
+  } = obliczWynagrodzenie(miesiac, dane.dni, wszystkieMiesiace);
 
   // ─── ZGŁOSZENIA KIEROWCY ────────────────────────────────────────────────────
   const zgloszenia = dane.zgloszenia ?? [];
   const oczekujace = zgloszenia.filter((z) => z.status === "zgloszony");
   // Mapa dzień → zgłoszenie (do podświetlenia wiersza w tabeli)
-  const zglPerDay = new Map(zgloszenia.map((z) => [z.dzien, z]));
+  const zglPerDay = new Map(zgloszenia.filter(z => currentDayReport(z, dane.dni[z.dzien], dniowki[z.dzien]?.dniowka ?? 0)).map((z) => [z.dzien, z]));
+
+  async function submitDecision(command: Approval, success: string) {
+    if (!saveDecision || !await saveDecision(command)) {
+      window.alert("Nie potwierdzono zapisu decyzji. Sprawdź status zapisu i odśwież panel.");
+      return;
+    }
+    showToast(success);
+  }
 
   function rozstrzygnij(z: ZgloszenieDnia, przyjmij: boolean) {
-    const nrD = z.dzien.slice(8);
-    onUpdate((prev) => {
-      const noweZgl = (prev.zgloszenia ?? []).map((x) =>
-        x.id === z.id
-          ? { ...x, status: (przyjmij ? "przyjety" : "odrzucony") as ZgloszenieDnia["status"], rozwiazano: new Date().toISOString() }
-          : x
-      );
-      // Przyjęcie = wpisz proponowaną liczbę kółek do dnia.
-      // Jeśli dzień był wolny/urlop/L4, przywróć go na „pracujący", bo inaczej
-      // obliczDniowke zwraca 0 i przyjęte kółka nie zostałyby wypłacone.
-      const noweDni =
-        przyjmij && z.kolkaProponowane !== undefined
-          ? {
-              ...prev.dni,
-              [z.dzien]: {
-                ...(prev.dni[z.dzien] ?? { data: z.dzien, kolka: 0, szkolenie: 0 }),
-                kolka: z.kolkaProponowane,
-                dayType: "pracujacy" as const,
-              },
-            }
-          : prev.dni;
-      return { ...prev, dni: noweDni, zgloszenia: noweZgl };
-    });
-
-    logChange({
-      workspaceId: token,
-      userName,
-      action: przyjmij ? "zgloszenie_przyjete" : "zgloszenie_odrzucone",
-      entity: "payroll_day",
-      entityId: z.dzien,
-      oldValue: { kolka: z.kolkaSystem },
-      newValue: { kolka: przyjmij ? z.kolkaProponowane ?? null : z.kolkaSystem },
-      description: `${userName} ${przyjmij ? "przyjął" : "odrzucił"} zgłoszenie kierowcy z dnia ${nrD}.${String(miesiac).padStart(2, "0")}${
-        przyjmij && z.kolkaProponowane !== undefined ? ` (kółka → ${z.kolkaProponowane})` : ""
-      }`,
-      url: `/admin?miesiac=${miesiac}&zakladka=koszty&zgloszenie=${encodeURIComponent(z.id)}`,
-    });
+    void submitDecision({ kind: "dayDecision", month: miesiac, id: z.id, accept: przyjmij }, "Zapisano decyzję o zgłoszeniu");
   }
 
   // ─── KIEROWCA ──────────────────────────────────────────────────────────────
@@ -1647,8 +1623,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
   ) {
     const isAssign = mode === "assign";
     const isArchive = mode === "archive";
-    let accountingMonth = wpis.accountingMonth ?? miesiac;
-    let includeInReports = mode === "reports";
+    let accountingMonth = miesiac;
     if (isAssign) {
       const raw = window.prompt("Podaj miesiąc rozliczeniowy (6-12):", String(accountingMonth));
       if (raw === null) return;
@@ -1657,69 +1632,17 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
         window.alert("Podaj miesiąc od 6 do 12.");
         return;
       }
-      accountingMonth = parsed;
-      includeInReports = true;
+      accountingMonth = parsed as MiesiącId;
     }
 
-    const patch: Partial<WpisTankowania> = {
-      status: "approved",
-      includeInReports,
-      accountingMonth,
-      accountingYear: 2026,
-      updatedAt: new Date().toISOString(),
-      rejectionReason: undefined,
-    };
-    const targetMonth = accountingMonth as MiesiącId;
-    // Przeniesienie między miesiącami dotyczy TYLKO trybu "assign" do innego
-    // miesiąca. Wcześniej `moved` skracał się do `false` przy zwykłym
-    // zatwierdzeniu (isAssign=false) i guard `moved === false` cofał całą akcję
-    // — przez co zielony „Zatwierdź" i „Jako archiwum" nic nie robiły.
-    if (isAssign && targetMonth !== miesiac) {
-      const moved = onMoveTankowanie?.(wpis.id, targetMonth, patch);
-      if (moved === false) return; // przeniesienie odrzucone (np. miesiąc zamknięty)
-      if (!moved) updateTankowanie(wpis.id, patch); // brak movera → aktualizuj u siebie
-    } else {
-      updateTankowanie(wpis.id, patch);
-    }
-    logChange({
-      workspaceId: token,
-      userName,
-      action: isArchive ? "tankowanie_archiwum" : "tankowanie_zatwierdzone",
-      entity: "cost",
-      entityId: wpis.id,
-      oldValue: { status: wpis.status, includeInReports: wpis.includeInReports },
-      newValue: patch,
-      description:
-        isArchive
-          ? `${userName} zatwierdził tankowanie ${formatZlCaly(wpis.koszt)} jako archiwum`
-          : `${userName} zatwierdził tankowanie ${formatZlCaly(wpis.koszt)} do miesiąca ${POLSKIE_MIESIACE[accountingMonth as MiesiącId]}`,
-      url: `/admin?miesiac=${miesiac}&zakladka=koszty`,
-    });
-    showToast(isArchive ? "Tankowanie zapisane w archiwum" : "Tankowanie zatwierdzone");
+    void submitDecision({ kind: "fuelDecision", month: miesiac, id: wpis.id, target: accountingMonth, decision: isArchive ? "archive" : "approve" },
+      isArchive ? "Tankowanie zapisane w archiwum" : "Tankowanie zatwierdzone");
   }
 
   function odrzucTankowanieKierowcy(wpis: WpisTankowania) {
     const reason = window.prompt("Powód odrzucenia tankowania:", "");
     if (reason === null) return;
-    const patch: Partial<WpisTankowania> = {
-      status: "rejected",
-      includeInReports: false,
-      rejectionReason: reason.trim() || "Odrzucone przez admina",
-      updatedAt: new Date().toISOString(),
-    };
-    updateTankowanie(wpis.id, patch);
-    logChange({
-      workspaceId: token,
-      userName,
-      action: "tankowanie_odrzucone",
-      entity: "cost",
-      entityId: wpis.id,
-      oldValue: { status: wpis.status, includeInReports: wpis.includeInReports },
-      newValue: patch,
-      description: `${userName} odrzucił tankowanie ${formatZlCaly(wpis.koszt)}: ${patch.rejectionReason}`,
-      url: `/admin?miesiac=${miesiac}&zakladka=koszty`,
-    });
-    showToast("Tankowanie odrzucone");
+    void submitDecision({ kind: "fuelDecision", month: miesiac, id: wpis.id, target: miesiac, decision: "reject", reason }, "Tankowanie odrzucone");
   }
 
   // Usuwanie z potwierdzeniem (sekcja 15): confirm → usuń → audit + powiadomienie + toast
@@ -1869,8 +1792,8 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
   }
 
   const wynikKosztow = useMemo(
-    () => obliczWynikMiesiaca(miesiac, dane, ustawienia),
-    [miesiac, dane, ustawienia]
+    () => obliczWynikMiesiaca(miesiac, dane, ustawienia, wszystkieMiesiace),
+    [miesiac, dane, ustawienia, wszystkieMiesiace]
   );
   const sumaFuel = wynikKosztow.paliwo;
   const sumaInne = wynikKosztow.inne;
@@ -1909,40 +1832,26 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
     const sums: Record<KosztPayer, number> = { Artur: 0, Damian: 0, Firma: 0 };
     const count: Record<KosztPayer, number> = { Artur: 0, Damian: 0, Firma: 0 };
     let firmaDoRozliczenia = 0;
-    const rows = [
-      ...(dane.tankowanie ?? []).filter(czyTankowanieWliczane),
-      ...(dane.inneKoszty ?? []),
-    ].filter((x) => parseNum(x.koszt) > 0 && kosztWchodziDo5050(x));
-
+    const rows = zbierzPozycjeMiesiaca(dane, ustawienia, miesiac).filter(x => x.includeInSplit);
+    const sharesByRow = allocateShares(rows);
+    const leaseShares = new Map<string, ReturnType<typeof splitPrivateCost>>();
     for (const row of rows) {
-      const payer = normalizePayer(row.paidBy);
-      sums[payer] += parseNum(row.koszt);
-      count[payer] += 1;
-      if (kosztRozliczanyZFirma(row)) firmaDoRozliczenia += parseNum(row.koszt);
+      sums[row.paidBy] += row.brutto;
+      count[row.paidBy] += 1;
+      if (kosztRozliczanyZFirma(row)) firmaDoRozliczenia += row.brutto;
+      const share = sharesByRow.get(row);
+      if (share && row.zrodlo === "leasing") leaseShares.set(row.id, share);
     }
-
-    const prywatne = sums.Artur + sums.Damian;
-    const polowa = prywatne / 2;
-    const diff = Math.round((sums.Artur - polowa) * 100) / 100;
-    const rozliczenie =
-      Math.abs(diff) < 0.01
-        ? "Artur i Damian są rozliczeni po równo."
-        : diff > 0
-        ? `Damian oddaje Arturowi ${formatZl(diff)}.`
-        : `Artur oddaje Damianowi ${formatZl(Math.abs(diff))}.`;
-
+    const saved = dane.zamkniety?.locked && dane.zamkniety.saldo5050;
     return {
-      sums,
+      sums: saved ? { Artur: saved.arturPaid, Damian: saved.damianPaid, Firma: saved.firmaPaid } : sums,
       count,
-      prywatne,
-      polowa,
-      diff,
-      rozliczenie,
-      liczba: rows.length,
+      leaseShares,
+      rozliczenie: tekstRozliczeniaMiesiaca(dane.zamkniety, podsumujSaldo(rows), formatZl),
       firmaDoRozliczenia,
-      firmaPolowa: firmaDoRozliczenia / 2,
+      firmaUdzialy: splitPrivateCost(firmaDoRozliczenia),
     };
-  }, [dane.tankowanie, dane.inneKoszty]);
+  }, [dane, ustawienia, miesiac]);
   const obciazeniaPracownika = wynikKosztow;
   const { potraceniaKierowcy, wynagrodzenieDoWyplaty } = wynikKosztow;
   const sumaKosztowPracownika =
@@ -1969,7 +1878,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
     kosztyPodatkowe.bezDokumentu > 0
       ? `${kosztyPodatkowe.bezDokumentu} koszt${kosztyPodatkowe.bezDokumentu === 1 ? "" : "ów"} nie ma dokumentu — zostaje w wyniku, ale nie pomoże w VAT.`
       : "Dokumenty kosztów wyglądają czysto — brak pozycji bez dokumentu.",
-    platnicyKosztow.prywatne > 0 ? platnicyKosztow.rozliczenie : "Brak kosztów prywatnych Artur/Damian do rozliczenia 50/50.",
+    platnicyKosztow.rozliczenie,
     fuelSummary.liczbaTankowan > 0
       ? `Paliwo: ${fuelSummary.liczbaTankowan} tankowań, ${formatLitry(fuelSummary.sumaLitrow)}, średnio ${formatZlNaLitr(fuelSummary.sredniaBruttoZaLitr)} brutto.`
       : "Brak tankowań w tym miesiącu.",
@@ -2106,7 +2015,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
           </p>
           {platnicyKosztow.firmaDoRozliczenia > 0 && (
             <p className="mt-2 rounded-xl border border-green-500/25 bg-green-soft px-3 py-2 text-xs font-bold text-green-200">
-              Wobec Firmy: Artur {formatZl(platnicyKosztow.firmaPolowa)} · Damian {formatZl(platnicyKosztow.firmaPolowa)}.
+              Wobec Firmy: Artur {formatZl(platnicyKosztow.firmaUdzialy.artur)} · Damian {formatZl(platnicyKosztow.firmaUdzialy.damian)}.
             </p>
           )}
         </div>
@@ -2950,19 +2859,17 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
             const payer = normalizePayer(k.paidBy);
             const splitOn = kosztWchodziDo5050(k);
             const companyOn = kosztRozliczanyZFirma(k);
-            const half = parseNum(k.koszt) / 2;
+            const shares = platnicyKosztow.leaseShares.get(k.id) ?? splitPrivateCost(rozbijWpis(k, ustawienia).brutto);
             const duplicate = leasingEntries.some(
               (x) => x.id !== k.id && x.leasingMonth && x.leasingMonth === k.leasingMonth
             );
             const efekt =
               !splitOn
                 ? "Nie wchodzi do rozliczenia 50/50."
-                : payer === "Artur"
-                ? `Damian oddaje Arturowi ${formatZl(half)}.`
-                : payer === "Damian"
-                ? `Artur oddaje Damianowi ${formatZl(half)}.`
+                : payer !== "Firma"
+                ? `${dane.zamkniety?.locked ? "Rozliczony udział" : "Udział"} ${payer === "Artur" ? "Damiana" : "Artura"}: ${formatZl(payer === "Artur" ? shares.damian : shares.artur)}.`
                 : companyOn
-                ? `Wobec Firmy: Artur ${formatZl(half)}, Damian ${formatZl(half)}.`
+                ? `Wobec Firmy: Artur ${formatZl(shares.artur)}, Damian ${formatZl(shares.damian)}.`
                 : "Tylko koszt firmowy — bez długu wobec Firmy.";
 
             return (

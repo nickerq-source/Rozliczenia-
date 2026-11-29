@@ -19,7 +19,18 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
   });
   await new Promise((resolve, reject) => compiler.run((err, stats) => compiler.close(() => err || stats?.hasErrors() ? reject(err || Error(stats.toString({ all: false, errors: true }))) : resolve())));
   const cssDir = path.resolve(process.env.WORKSPACE_TEST_CSS_DIR || '.next/static/css');
-  const css = fs.readdirSync(cssDir, { recursive: true }).filter(f => f.endsWith('.css')).map(f => fs.readFileSync(path.join(cssDir, f), 'utf8')).join('\n');
+  const buildDir = path.resolve(cssDir, '../..');
+  // Use only CSS delivered by the root layout, not unrelated routes or stale chunks.
+  const manifest = JSON.parse(fs.readFileSync(path.join(buildDir, 'app-build-manifest.json'), 'utf8'));
+  const sheets = manifest.pages['/layout'].filter(file => file.endsWith('.css'));
+  assert.ok(sheets.length, 'root layout declares stylesheets');
+  const origin = process.env.WORKSPACE_TEST_ORIGIN;
+  const css = (await Promise.all(sheets.map(async file => {
+    if (!origin) return fs.readFileSync(path.join(buildDir, file), 'utf8');
+    const response = await fetch(new URL('/_next/' + file, origin), { redirect: 'error' });
+    assert.ok(response.ok && response.headers.get('content-type')?.includes('text/css'), 'missing layout CSS: ' + file);
+    return response.text();
+  }))).join('\n');
   let state, revision, sequence = 0, failNext = false, delaySave = false;
   const writes = [];
   const server = http.createServer(async (req, res) => {
@@ -110,6 +121,7 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       assert.equal(await page.getByRole('button', { name: 'Oznacz jako wypłacone', exact: true }).count(), 0);
       await layout('company');
       assert.equal(await company().getByRole('button').count(), 9);
+      assert.equal(await company().evaluate(el => getComputedStyle(el).display), 'grid', 'company tabs use their tile grid');
       assert.equal(await company().getByRole('button', { name: 'Podsumowanie', exact: true }).getAttribute('aria-current'), 'page');
       if (width < 640) {
         const positions = await company().getByRole('button').evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
@@ -334,7 +346,6 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       assert.ok((await page.locator('main').innerText()).includes(cash));
       await company().getByRole('button', { name: 'Podatki', exact: true }).click();
       const checkCompanyTax = async month => {
-        await page.getByRole('button', { name: 'Poprzedni widok', exact: true }).click();
         const tax = podatkiMiesiaca(state, month);
         const result = obliczWynikMiesiaca(month, state.miesiace[month], getUstawienia(state));
         const liabilities = Math.max(0, tax.vatDoZaplaty) + tax.pitMiesiac + tax.zdrowotna + tax.obciazeniaPracownika + tax.rafal.charges;
@@ -348,8 +359,13 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
         assert.ok((await page.getByTestId(`tax-liability-${month}`).innerText()).includes(formatZl(liabilities)));
         return tax;
       };
-      await page.getByRole('heading', { name: 'Pozostało do przelania właścicielowi' }).waitFor();
+      const transport = page.getByRole('region', { name: 'Rozliczenie działu transportu' });
+      await transport.getByRole('heading', { name: 'Pozostało do przelania właścicielowi' }).waitFor();
       await layout('transport-owner');
+      await transport.screenshot({ path: path.join(out, `${width}-owner-tax-panel.png`) });
+      await transport.getByRole('button', { name: 'Odnotuj przelew' }).click();
+      await layout('transport-transfer');
+      await page.getByRole('button', { name: 'Poprzedni widok', exact: true }).click();
       const novemberTax = await checkCompanyTax(11);
       assert.ok(novemberTax.rafal.charges > 0);
       await page.getByText('Składniki kosztów i podatków', { exact: true }).click();
@@ -428,6 +444,7 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       assert.equal(state.miesiace[11].rafal.days[2].note, 'Dodatkowy odbiór');
       await menu().getByRole('button', { name: 'Menu główne', exact: true }).click();
       await company().getByRole('button', { name: 'Podatki', exact: true }).click();
+      await page.getByRole('button', { name: 'Poprzedni widok', exact: true }).click();
       assert.equal((await checkCompanyTax(11)).rafal.payout, 5140.75);
       await menu().getByRole('button', { name: 'Kierowcy', exact: true }).click();
       await page.getByRole('button', { name: 'Rafał Gustab', exact: true }).click();

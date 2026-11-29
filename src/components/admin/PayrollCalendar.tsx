@@ -3,7 +3,6 @@ import type { DriverId } from "@/lib/admin-navigation";
 import type { MiesiącId } from "@/lib/types";
 import { getDniMiesiaca, getDayOfWeek, nazwaSkrotDnia, POLSKIE_MIESIACE, ROK } from "@/lib/dates";
 import { formatZl } from "@/lib/business-logic";
-import "../admin-preview/admin-preview.css";
 
 type DayCells = {
   status: ReactNode; courses: ReactNode; amount: number | null;

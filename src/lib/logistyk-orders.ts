@@ -5,7 +5,7 @@ import type {
   PDFImportDiagnosticRow,
   ZlecenieLog,
 } from "./types";
-import { applyInvoiceCorrection, isAdditionalInvoiceRow, orderKey } from "./invoice-settlement";
+import { applyInvoiceCorrection, isAdditionalInvoiceRow, orderKey, settleInvoiceRows } from "./invoice-settlement";
 
 const ARTUR = { plate: "KK2063A", kierowca: "Artur" } as const;
 const ZENIA = { plate: "KK9848Y", kierowca: "Żenia" } as const;
@@ -147,21 +147,34 @@ export function extractAutomaticLogisticsOrderResult(
   const excludedById = new Map<string, ZlecenieLog>();
 
   for (const invoice of invoices) {
-    for (const original of invoice.pdfImport?.sourceRows ?? []) {
-      const row = applyInvoiceCorrection(original, invoice.pdfImport?.recordOverrides ?? []);
-      const override = invoice.pdfImport?.recordOverrides?.find(item => orderKey(item.transportOrderId) === orderKey(row.orderNumber));
+    const pdf = invoice.pdfImport;
+    if (!pdf) continue;
+    const overrides = pdf.recordOverrides ?? [];
+    // Only Żenia's booked sales enter the company's profit base. Artur still
+    // earns order commission from the shared document, independently of that sale.
+    const booked = pdf.pozycjeUwzglednione ?? (pdf.sourceRows && pdf.filters
+      ? settleInvoiceRows(pdf.sourceRows, pdf.filters, overrides).includedRows : []);
+    const bookedZenia = new Map(booked.filter(r => resolveAuto(r) === ZENIA && isAdditionalInvoiceRow(r))
+      .map(r => [orderKey(r.orderNumber), r]));
+    for (const original of (pdf.sourceRows?.length ? pdf.sourceRows : booked)) {
+      const corrected = applyInvoiceCorrection(original, overrides);
+      const auto = resolveAuto(corrected);
+      const key = orderKey(corrected.orderNumber);
+      const sale = auto === ZENIA ? bookedZenia.get(key) : undefined;
+      const row = sale ?? corrected;
+      const override = overrides.find(item => orderKey(item.transportOrderId) === key);
       const date = row.date ?? "";
       const amount = Number(row.cost);
-      const auto = resolveAuto(row);
       if (!isOrderRow(row) || !date || !Number.isFinite(amount) || amount <= 0 || !auto) continue;
-      if (!invoice.pdfImport || !inSelectedRange(invoice.pdfImport, date)) continue;
-      const typeMismatch = row.source && invoice.pdfImport.filters?.vehicleType && row.vehicleType !== invoice.pdfImport.filters.vehicleType;
+      if (!inSelectedRange(pdf, date)) continue;
+      const typeMismatch = row.source && pdf.filters?.vehicleType && row.vehicleType !== pdf.filters.vehicleType;
+      if (auto === ZENIA && (!sale || !(pdf.netto > 0)) && !typeMismatch && !row.needsReview && override?.includeInSettlement !== false) continue;
 
       registerOrder(
         includedById,
         excludedById,
         invoice.id,
-        invoice.pdfImport.nazwaPliku,
+        pdf.nazwaPliku,
         row,
         auto,
         override && !override.includeInSettlement ? override.exclusionReason || "Ręcznie wykluczono"

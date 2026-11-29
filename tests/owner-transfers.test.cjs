@@ -3,7 +3,7 @@ require("./helpers/register-ts.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { applyOwnerTransfer, parseTransferCents, transferBalance, transferDate } = require("../src/lib/owner-transfers.ts");
-const { preserveOwnerTransfers } = require("../src/lib/owner-transfers.ts");
+const { prepareWorkspaceSave } = require("../src/lib/workspace-save.ts");
 const { companyTaxLiabilities } = require("../src/lib/company-settlement.ts");
 const { podatkiMiesiaca } = require("../src/lib/tax.ts");
 const at = "2026-11-19T10:00:00Z";
@@ -31,8 +31,8 @@ test("partial transfers, excess and reversal preserve monthly tax, final cash an
 
 test("only a transfer command may write the journal, including when older clients save", () => {
   const saved = apply(source, command);
-  assert.deepEqual(preserveOwnerTransfers(saved, source).ownerTransfers, saved.ownerTransfers);
-  assert.equal(preserveOwnerTransfers(source, saved).ownerTransfers, undefined);
+  assert.deepEqual(prepareWorkspaceSave(saved, source).ownerTransfers, saved.ownerTransfers);
+  assert.equal(prepareWorkspaceSave(source, saved).ownerTransfers, undefined);
 });
 
 test("amounts are positive integer cents; dates are valid and not in the future in Warsaw", () => {

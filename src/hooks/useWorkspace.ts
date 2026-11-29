@@ -9,6 +9,8 @@ import { domyslneDaneMiesiaca } from "@/lib/business-logic";
 import { MIESIACE_ZAKRESU } from "@/lib/dates";
 import { DEFAULT_FUEL_VEHICLE, recalculateWorkspaceFuelChains } from "@/lib/recalculate-fuel-chain";
 import type { FleetCommand } from "@/lib/fleet-commands";
+import type { Approval } from "@/lib/driver-approval";
+import { invalidateEditedDays } from "@/lib/day-confirmation";
 import type { OwnerTransferCommand } from "@/lib/owner-transfers";
 
 const DEBOUNCE_MS = 500;
@@ -141,7 +143,7 @@ export function useWorkspace(token: string) {
   }, [data, loading, savePending]);
 
   // Both write APIs share one revision and queue. Flush ordinary edits before a payroll command.
-  const saveFleet = useCallback(async (command: FleetCommand | OwnerTransferCommand): Promise<boolean> => {
+  const saveFleet = useCallback(async (command: FleetCommand | Approval | OwnerTransferCommand): Promise<boolean> => {
     if (!initialized.current || fleetInFlight.current || loading) return false;
     fleetInFlight.current = true; setFleetBusy(true); setSaveError(""); setSaveStatus("saving");
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -153,7 +155,8 @@ export function useWorkspace(token: string) {
       }
       if (!revision.current || conflict.current) throw new Error("Dane zmieniły się. Odśwież panel przed zapisem.");
       const transfer = command.kind === "ownerTransfer" || command.kind === "reverseOwnerTransfer";
-      const response = await fetch(transfer ? "/api/admin/owner-transfers" : "/api/admin/fleet", {
+      const decision = command.kind === "fuelDecision" || command.kind === "dayDecision";
+      const response = await fetch(transfer ? "/api/admin/owner-transfers" : decision ? "/api/admin/driver-decision" : "/api/admin/fleet", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ revision: revision.current, command }),
       });
@@ -183,7 +186,10 @@ export function useWorkspace(token: string) {
           ...prev,
           miesiace: {
             ...prev.miesiace,
-            [miesiac]: updater(prev.miesiace[miesiac] ?? domyslneDaneMiesiaca(miesiac)),
+            [miesiac]: (() => {
+              const before = prev.miesiace[miesiac] ?? domyslneDaneMiesiaca(miesiac);
+              return invalidateEditedDays(before, updater(before));
+            })(),
           },
         }).data
       );

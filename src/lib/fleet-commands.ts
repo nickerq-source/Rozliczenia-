@@ -2,7 +2,7 @@ import type { FakturaWeek, MiesiącId, WorkspaceData } from "./types";
 import type { FleetDay, FleetHistoryEntry, RafalPayroll, RafalPayrollSettings } from "./fleet";
 import { FLEET_DRIVERS, matchesInvoiceDriver } from "./driver-identity";
 import { domyslneDaneMiesiaca } from "./business-logic";
-import { findInvoiceImportConflict, invoiceSourceRows, recalculateInvoiceImport, saveInvoicePreview, type InvoicePreview } from "./invoice-import";
+import { findWorkspaceInvoiceConflict, invoiceImportError, invoiceSourceRows, recalculateInvoiceImport, savedInvoicePreview, saveInvoicePreview, type InvoicePreview } from "./invoice-import";
 import { grossMoney, invoiceDate, moneyCents, sumMoney } from "./invoice-settlement";
 
 export type FleetCommand =
@@ -107,6 +107,11 @@ export function applyFleetCommand(source: WorkspaceData, input: FleetCommand, ac
     ensure(last && last.id === input.id, "Można cofnąć tylko ostatnią niecofniętą zmianę.");
     ensure(!data.miesiace[last.month as MiesiącId]?.zamkniety?.locked, "Miesiąc jest zamknięty.");
     ensure(equal(getTarget(data, last), last.after), "Ta pozycja została później zmieniona. Cofnięcie zablokowane, aby nie utracić danych.");
+    if (last.kind === "invoice") {
+      const saved = (last.before as FakturaWeek | null)?.pdfImport;
+      if (saved) ensure(!findWorkspaceInvoiceConflict(data.miesiace, last.month as MiesiącId, saved.numerFaktury, savedInvoicePreview(saved), last.target),
+        "Cofnięcie przywróciłoby pozycje rozliczone już w innej fakturze.");
+    }
     setTarget(data, last, last.before);
     last.undoneAt = at;
     last.undoneBy = actor;
@@ -138,14 +143,10 @@ export function applyFleetCommand(source: WorkspaceData, input: FleetCommand, ac
   } else if (input.kind === "invoice") {
     ensure(text(input.fileName, 250) && (input.number === null || text(input.number, 100)), "Nieprawidłowy dokument.");
     const preview = prepareFleetInvoice(input.preview);
-    ensure(preview.includedRows?.length || preview.dodatkiReczne?.some(a => a.addToInvoice), "Brak zaakceptowanych pozycji faktury.");
-    ensure(!preview.reviewRows?.length, "Najpierw popraw lub wyklucz pozycje wymagające sprawdzenia.");
+    const importError = invoiceImportError(data.miesiace, input.month, input.number, preview, input.id);
+    if (importError) throw new FleetInputError(importError);
     const existing = input.id ? month.faktury.find(f => f.id === input.id) : undefined;
     ensure(!input.id || existing, "Nie znaleziono faktury do aktualizacji.");
-    for (const [key, other] of Object.entries(data.miesiace)) {
-      const duplicate = findInvoiceImportConflict(other!.faktury, input.number, preview, Number(key) === input.month ? input.id : undefined);
-      ensure(!duplicate, `Te pozycje są już zapisane: ${duplicate?.label}, miesiąc ${key}. Otwórz istniejącą fakturę zamiast dodawać kopię.`);
-    }
     target = existing?.id ?? `fleet-${id}`;
     value = { ...existing, id: target, label: `Faktura ${preview.zakresOd} – ${preview.zakresDo}`, kwota: preview.brutto, amountMode: "brutto", vatRate: preview.vatRate,
       rodzaj: "standardowa", customRange: { od: preview.zakresOd, do: preview.zakresDo }, pdfImport: saveInvoicePreview(preview, input.fileName, input.number) };

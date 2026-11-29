@@ -19,6 +19,15 @@ interface Notice {
 type Recipient = { id: string; user_id: string; subscription: unknown };
 
 export async function notifyScoped(notice: Notice) {
+  return dispatch(notice, true);
+}
+
+// The decision transaction has already written the admin notification.
+export function pushRecordedDecision(workspaceId: string, description: string, url: string) {
+  return dispatch({ workspaceId, description, url, userName: "", action: "driver_decision" }, false);
+}
+
+async function dispatch(notice: Notice, record: boolean) {
   const { workspaceId, userName, action, description } = notice;
   const url = notificationDestination(notice.url);
   if (!url) throw new Error("Nieprawidłowy adres powiadomienia.");
@@ -34,10 +43,12 @@ export async function notifyScoped(notice: Notice) {
   const driverOnly = action === "przypomnienie_kierowca";
   if (driverOnly && !target) return result;
 
-  const { error } = await db.from("notifications_log").insert({
+  if (record) {
+    const { error } = await db.from("notifications_log").insert({
     workspace_id: workspaceId, recipient_profile_id: target, user_name: userName, action, description, url, read: false,
   });
-  if (error) throw new Error("Nie zapisano powiadomienia.");
+    if (error) throw new Error("Nie zapisano powiadomienia.");
+  }
   if (!wp) return result;
 
   // Query the current profile role and workspace together with the verified device.

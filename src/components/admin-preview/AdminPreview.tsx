@@ -9,11 +9,10 @@ import { formatZl, czyTankowanieWliczane } from "@/lib/business-logic";
 import { MIESIACE_ZAKRESU, POLSKIE_MIESIACE, getDefaultMonth } from "@/lib/dates";
 import { calculateInvoiceAmounts } from "@/lib/invoice-amounts";
 import { kategoriaLabel, podatkiRoku, rozbijWpis } from "@/lib/tax";
-import { obliczLogistyka, LOGISTYK_START_MONTH } from "@/lib/logistyk";
+import { obliczLogistyka, LOGISTYK_START_MONTH, logisticsCurrentMonth } from "@/lib/logistyk";
 import { podsumujSaldo, tekstSalda, zbierzPozycjeMiesiaca } from "@/lib/rozliczenie-5050";
 import { IconTruck, IconChevronDown, IconLock, IconUsers, IconChartBar, IconMoneybag, IconNotes } from "../ui/icons";
 import { PreviewDriver } from "./PreviewDriver";
-import "./admin-preview.css";
 
 const companySections: [PreviewSection, string, string][] = [
   ["start", "Podsumowanie firmy", "Przychód, wszystkie koszty i to, co zostaje"],
@@ -177,7 +176,7 @@ export function AdminPreview({ source, updatedAt, live }: { source: WorkspaceDat
       </>}
       {section === "kierowcy" && (location.driver ? <>
         {back("Lista kierowców", { driver: null })}
-        <PreviewDriver key={`${location.driver}-${month}`} driver={location.driver} part={location.part} onPart={part => navigate({ part })} month={month} dane={dane} available={available} settings={settings} drafts={live ? dane.rafal?.days ?? [] : drafts[month] ?? []} onDrafts={days => setDrafts(prev => ({ ...prev, [month]: days }))} onCompany={target => navigate({ section: target, driver: null, invoice: null })} live={live ? { busy: live.busy, saveDay: day => live.onSaveDay(month, day), payroll: live.payroll(month, dane) } : undefined} />
+        <PreviewDriver months={source.miesiace} key={`${location.driver}-${month}`} driver={location.driver} part={location.part} onPart={part => navigate({ part })} month={month} dane={dane} available={available} settings={settings} drafts={live ? dane.rafal?.days ?? [] : drafts[month] ?? []} onDrafts={days => setDrafts(prev => ({ ...prev, [month]: days }))} onCompany={target => navigate({ section: target, driver: null, invoice: null })} live={live ? { busy: live.busy, saveDay: day => live.onSaveDay(month, day), payroll: live.payroll(month, dane) } : undefined} />
       </> : <><h1>Kierowcy</h1><div className="pv-driver-list">
         {(["zenia", "rafal"] as const).map(id => <button className="pv-driver-choice" key={id} onClick={() => navigate({ driver: id, part: "podsumowanie" })}>
           <DriverAvatar driver={id} /><span><strong>{PREVIEW_DRIVERS[id]}</strong><small>{id === "zenia" ? "Żenia · obecne rozliczenie" : live ? "Dni i kursy · umowa o pracę" : "Umowa o pracę · profil testowy"}</small></span><IconChevronDown className="pv-chevron" size={18} aria-hidden />
@@ -207,7 +206,7 @@ export function AdminPreview({ source, updatedAt, live }: { source: WorkspaceDat
       </>}
       {section === "zlecenia" && <>
         {!available ? <p className="pv-empty">Brak danych rozliczenia.</p> : month < LOGISTYK_START_MONTH ? <p>Rozliczenie logistyka obowiązuje od sierpnia 2026.</p> : <>
-          <Row label="Zlecenia netto">{formatZl(logistics.zleceniaNettoRazem)}</Row><Row label="Wynagrodzenie logistyka">{formatZl(logistics.razem)}</Row>
+          <Row label="Zlecenia netto">{formatZl(logistics.zleceniaNettoRazem)}</Row><Row label={month > logisticsCurrentMonth() ? "Prognoza wynagrodzenia logistyka" : "Wynagrodzenie logistyka"}>{formatZl(logistics.razem)}</Row>
           <details><summary>Składniki rozliczenia</summary><Row label="Prowizja od zleceń">{formatZl(logistics.prowizja12)}</Row><Row label="Bonus za auta">{formatZl(logistics.autaBonus)}</Row>{logistics.ustawienia.liczProwizjeNaCzysto && <Row label="Prowizja od wyniku">{formatZl(logistics.prowizja5)}</Row>}</details>
           {([ ["Zlecenia z faktur", logistics.zleceniaAutomatyczne], ["Dopisane ręcznie", logistics.zleceniaReczneDoRozliczenia], ["Odrzucone", logistics.wykluczoneDodatkiAutomatyczne] ] as const).map(([title, orders]) => <details key={title}><summary>{title} ({orders.length})</summary>{orders.map((order, i) => <details key={`${order.id}-${i}`}><summary><span>{order.data} · {order.kierowca}</span><strong>{formatZl(order.wartoscNetto)}</strong></summary><p>{order.opis || order.sourceDescription || order.sourceNotes || "Brak opisu"}</p><p>{order.sourceExclusionReason}</p></details>)}</details>)}
         </>}{oldPanel("zlecenia", "Edycja zleceń i ustawień logistyka")}

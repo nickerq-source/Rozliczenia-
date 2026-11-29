@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "../components/admin-preview/admin-preview.css";
+@import "../components/admin/driver-console.css";
 
 @font-face {
   font-family: "Pirata One";

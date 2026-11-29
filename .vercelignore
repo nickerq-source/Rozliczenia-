@@ -1,0 +1,7 @@
+.codex-remote-attachments/
+tmp/
+tests/fixtures/zabka-*.json
+tests/invoice-pipeline.test.cjs
+tests/invoice-preview-harness.tsx
+scripts/test-invoice-ui.cjs
+.env*

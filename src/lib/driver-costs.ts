@@ -1,4 +1,6 @@
-import type { DaneMiesiaca, FuelVehicleConfig, KosztVatInfo, WorkspaceData, WpisTankowania } from "./types";
+import type { DaneMiesiaca, FuelVehicleConfig, KosztVatInfo, UstawieniaPodatkowe, WorkspaceData, WpisTankowania, WynikMiesiaca } from "./types";
+import { obliczInneKoszty, obliczKosztLeasingu, obliczKosztPaliwa } from "./business-logic";
+import { sumMoney } from "./invoice-settlement";
 import type { DriverId } from "./admin-navigation";
 import { DEFAULT_FUEL_VEHICLE } from "./recalculate-fuel-chain";
 
@@ -20,6 +22,22 @@ export function driverMonth(month: DaneMiesiaca, driver: DriverId, vehicles?: Fu
     inneKoszty: month.inneKoszty.filter(c => costDriver(c, vehicles) === driver),
     leasing: driver === "zenia" ? month.leasing : 0,
   };
+}
+
+export function driverOperatingCosts(month: DaneMiesiaca, company: WynikMiesiaca, driver: DriverId,
+  settings: UstawieniaPodatkowe, vehicles?: FuelVehicleConfig[]) {
+  const scoped = driverMonth(month, driver, vehicles);
+  const salary = driver === "rafal" ? company.rafal.payout : company.wynagrodzenieDoWyplaty;
+  const charges = driver === "rafal" ? company.rafal.charges : company.obciazeniaPracownika;
+  const fuel = obliczKosztPaliwa(scoped.tankowanie, settings);
+  const other = obliczInneKoszty(scoped.inneKoszty, settings);
+  // Activity and replacement of the legacy lease are decided for the company month.
+  // Rafał owns his explicit instalments; the remaining booked lease belongs to Żenia.
+  const rafalLease = obliczKosztLeasingu({
+    leasing: 0, inneKoszty: month.inneKoszty.filter(c => costDriver(c, vehicles) === "rafal"),
+  }, settings);
+  const leasing = driver === "rafal" ? rafalLease : sumMoney([company.leasing, -rafalLease]);
+  return { salary, charges, fuel, other, leasing, total: sumMoney([salary, charges, fuel, other, leasing]) };
 }
 
 /** Merge edits into the selected slice only; never replace another driver's rows. */

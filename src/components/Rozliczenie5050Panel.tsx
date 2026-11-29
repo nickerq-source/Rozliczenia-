@@ -15,8 +15,10 @@ import type { DaneMiesiaca, KosztPayer, MiesiącId, UstawieniaPodatkowe } from "
 import {
   Pozycja5050,
   Zrodlo5050,
+  allocateShares,
   podsumujSaldo,
   tekstSalda,
+  tekstRozliczeniaMiesiaca,
   udzialDrugiej,
   zbierzPozycje,
   zbierzPozycjeMiesiaca,
@@ -105,6 +107,7 @@ export function Rozliczenie5050Panel({
 
   const saldo = useMemo(() => podsumujSaldo(pozycje), [pozycje]);
 
+  const shares = useMemo(() => allocateShares(pozycje), [pozycje]);
   const lista = useMemo(
     () =>
       pozycje
@@ -171,12 +174,7 @@ export function Rozliczenie5050Panel({
             <Wiersz label="Zapłacił Damian" value={formatZl(snapshot.damianPaid)} />
           </div>
           <p className="mt-3 rounded-xl bg-surface/70 px-3 py-2 text-sm font-bold text-white">
-            Rozliczenie 50/50 zamknięte —{" "}
-            {snapshot.kto === "rozliczone"
-              ? "nikt nikomu nie był winny"
-              : snapshot.kto === "damian_arturowi"
-              ? `Damian oddał Arturowi ${formatZl(snapshot.ile)}`
-              : `Artur oddał Damianowi ${formatZl(snapshot.ile)}`}
+            {tekstRozliczeniaMiesiaca(dane?.zamkniety, saldo, formatZl)}
           </p>
           <p className="mt-2 text-[11px] text-dim">
             Zamknięte przez {snapshot.settledBy || "—"} · {formatDataCzas(snapshot.settledAt)} · nie wchodzi do bieżącego salda.
@@ -200,7 +198,7 @@ export function Rozliczenie5050Panel({
                 : "border border-green-500/25 bg-green-soft text-green-200"
             )}
           >
-            {tekstSalda(saldo, formatZl)}
+            {zakres === "miesiac" ? tekstRozliczeniaMiesiaca(dane?.zamkniety, saldo, formatZl) : tekstSalda(saldo, formatZl)}
           </p>
           {saldo.rozliczoneZamkniete > 0 && (
             <p className="mt-2 text-[11px] text-dim">
@@ -249,7 +247,7 @@ export function Rozliczenie5050Panel({
           </p>
         ) : (
           lista.map((p) => {
-            const u = udzialDrugiej(p);
+            const u = udzialDrugiej(p, shares.get(p));
             return (
               <div key={`${p.miesiac}-${p.id}`} className="rounded-xl border border-line bg-surface2/60 p-3">
                 <div className="flex items-start justify-between gap-2">
@@ -308,7 +306,7 @@ export function Rozliczenie5050Panel({
               </tr>
             ) : (
               lista.map((p) => {
-                const u = udzialDrugiej(p);
+                const u = udzialDrugiej(p, shares.get(p));
                 return (
                   <tr key={`${p.miesiac}-${p.id}`} className="border-t border-line/60">
                     <td className="px-3 py-2 tabular-nums text-ink">{ddmmrr(p.data)}</td>

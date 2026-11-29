@@ -10,6 +10,7 @@ import {
   MiesiącId,
   PDFImportData,
   UstawieniaPodatkowe,
+  WorkspaceData,
 } from "@/lib/types";
 import { logChange } from "@/lib/audit";
 import { obliczPrzychod, formatZlCaly, formatZl, parseNum } from "@/lib/business-logic";
@@ -32,9 +33,10 @@ import {
   normalizeMonthInvoices,
 } from "@/lib/invoice-weeks";
 import { calculateInvoiceAmounts } from "@/lib/invoice-amounts";
-import { findInvoiceImportConflict, recalculateInvoiceImport, savedInvoicePreview, saveInvoicePreview } from "@/lib/invoice-import";
+import { findWorkspaceInvoiceConflict, invoiceImportError, recalculateInvoiceImport, sameInvoiceDocumentRange, savedInvoicePreview, saveInvoicePreview } from "@/lib/invoice-import";
 
 interface Props {
+  months: WorkspaceData["miesiace"];
   sharedDrivers?: boolean;
   miesiac: MiesiącId;
   dane: DaneMiesiaca;
@@ -79,6 +81,7 @@ function terminPlatnosci(issueDate: string): string {
 }
 
 export function ZarobekTab({
+  months,
   miesiac,
   dane,
   onUpdate,
@@ -139,7 +142,8 @@ export function ZarobekTab({
     const od = filtered.zakresOd;
     const do_ = filtered.zakresDo;
     const best = findBestWeekForRange(weeks, od, do_);
-    const idx = best >= 0 ? best : fallbackIdx;
+    if (best < 0) return { idx: -1, label: "Zakres poza wybranym miesiącem", customRange: { od, do: do_ } };
+    const idx = best;
     const week = weeks[idx];
 
     // Zakres PDF dokładnie pokrywa tydzień → standardowa etykieta
@@ -197,9 +201,14 @@ export function ZarobekTab({
       const intent = uploadIntent.current?.fakturaId === fakturaId
         ? uploadIntent.current
         : { fakturaId, replaceExisting: false };
-      const duplicate = filteredFromApi ? findInvoiceImportConflict(fakturyStandardowe, json.invoiceNumber ?? null, filteredFromApi,
+      const match = filteredFromApi ? findWorkspaceInvoiceConflict(months, miesiac, json.invoiceNumber ?? null, filteredFromApi,
         intent.replaceExisting ? fakturaId : undefined) : undefined;
-      if (duplicate && duplicate.pdfImport?.numerFaktury !== json.invoiceNumber) {
+      if (match && match.month !== miesiac) {
+        alert(`Pozycje są już zapisane w miesiącu: ${POLSKIE_MIESIACE[match.month]}. Otwórz fakturę w tym miesiącu.`); return;
+      }
+      const duplicate = match?.invoice;
+      if (duplicate && (intent.replaceExisting || !duplicate.pdfImport || !filteredFromApi ||
+        !sameInvoiceDocumentRange(duplicate.pdfImport, json.invoiceNumber ?? null, filteredFromApi))) {
         alert("Te zlecenia są już rozliczone w innej fakturze. Sprawdź zapisane pozycje przed ponownym importem."); return;
       }
       const previous = duplicate?.pdfImport ?? (intent.replaceExisting ? clicked?.pdfImport : undefined);
@@ -252,11 +261,9 @@ export function ZarobekTab({
     const clickedIdx = faktury.findIndex((f) => f.id === modal!.fakturaId);
     const clicked = faktury[clickedIdx];
     const target = resolveTargetWeek(filtered, clicked?.weekIndex ?? modal!.targetIdx);
-    const conflict = findInvoiceImportConflict(fakturyStandardowe, invoiceNumber, filtered,
+    const importError = invoiceImportError(months, miesiac, invoiceNumber, filtered,
       isPreviewUpdate || modal!.replaceExisting ? modal!.fakturaId : undefined);
-    if (conflict) {
-      alert("Zlecenia z tego zakresu są już zapisane. Otwórz istniejącą fakturę, aby ją poprawić."); return;
-    }
+    if (importError) { alert(importError); return; }
     if (!isPreviewUpdate && modal!.replaceExisting && !window.confirm("Zastąpić dotychczasowy import tym odczytem?")) return;
 
     const pdfImport: PDFImportData = saveInvoicePreview(filtered, fileName, invoiceNumber);
@@ -891,7 +898,7 @@ export function ZarobekTab({
           message={modal.message}
           fileName={modal.fileName}
           isOverwrite={modal.isOverwrite}
-          targetInfo={{
+          targetInfo={modal.targetIdx < 0 ? undefined : {
             label: modal.targetLabel,
             weekNumber: modal.targetWeekNumber,
             monthName: modal.monthName,

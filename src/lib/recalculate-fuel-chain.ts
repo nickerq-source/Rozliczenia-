@@ -1,10 +1,10 @@
 import type {
   FuelVehicleConfig,
   MiesiącId,
-  VatRate,
   WorkspaceData,
   WpisTankowania,
 } from "./types";
+import { rozbijWpis, DEFAULT_COST_SETTINGS, type CostSettings } from "./purchase-amounts";
 import type { FuelReviewStatus } from "./fuel-calculations";
 
 const FUEL_ACCOUNTING_MONTHS: MiesiącId[] = [6, 7, 8, 9, 10, 11, 12];
@@ -37,6 +37,7 @@ export interface FuelChainSegment {
 }
 
 export interface FuelChainOptions {
+  costSettings?: CostSettings;
   vehicles: FuelVehicleConfig[];
   defaultVehicleId?: string;
   includePending?: boolean;
@@ -73,19 +74,13 @@ function timestamp(entry: WpisTankowania): string {
   return entry.createdAt || `${entryDate(entry)}T00:00:00.000Z`;
 }
 
-function numericVatRate(rate: VatRate | undefined): number {
-  if (!rate || rate === "zw" || rate === "np") return 0;
-  return numberOrZero(rate);
-}
-
-export function fuelNetAmount(entry: WpisTankowania): number {
-  const explicitNet = numberOrZero(entry.netAmount);
-  if (explicitNet > 0) return round2(explicitNet);
-  const gross = numberOrZero(entry.koszt);
-  const explicitVat = numberOrZero(entry.vatAmount);
-  if (gross > 0 && explicitVat > 0 && explicitVat < gross) return round2(gross - explicitVat);
-  const rate = numericVatRate(entry.vatRate);
-  return gross > 0 ? round2(gross / (1 + rate)) : 0;
+function fuelAmounts(entry: WpisTankowania, settings?: CostSettings) {
+  const { brutto, netto } = rozbijWpis({ ...entry, hasInvoice: true, documentStatus: undefined }, settings, "paliwo_adblue");
+  const recordedNet = numberOrZero(entry.netAmount);
+  const recordedVat = numberOrZero(entry.vatAmount);
+  const net = recordedNet > 0 ? round2(recordedNet)
+    : recordedVat > 0 && recordedVat < brutto ? round2(brutto - recordedVat) : netto;
+  return { gross: brutto, net };
 }
 
 function isOfficialEntry(entry: WpisTankowania, includePending: boolean): boolean {
@@ -135,13 +130,13 @@ function hasAttachment(entry: WpisTankowania, kind: "receipt" | "odometer"): boo
 }
 
 function compareFuelEntries(a: WpisTankowania, b: WpisTankowania): number {
+  const byDate = entryDate(a).localeCompare(entryDate(b));
+  if (byDate) return byDate;
   const aOdometer = numberOrZero(a.odometerKm);
   const bOdometer = numberOrZero(b.odometerKm);
   if (aOdometer > 0 && bOdometer > 0 && aOdometer !== bOdometer) return aOdometer - bOdometer;
   if (aOdometer > 0 && bOdometer <= 0) return -1;
   if (aOdometer <= 0 && bOdometer > 0) return 1;
-  const dateCompare = entryDate(a).localeCompare(entryDate(b));
-  if (dateCompare !== 0) return dateCompare;
   return timestamp(a).localeCompare(timestamp(b));
 }
 
@@ -228,9 +223,10 @@ export function recalculateFuelChain(
   for (const [vehicleId, vehicleEntries] of groups) {
     const vehicle = vehicleById.get(vehicleId)!;
 
-    const dateOrdered = [...vehicleEntries]
+    const official = vehicleEntries.filter(entry => isOfficialEntry(entry, includePending));
+    const dateOrdered = [...official]
       .filter((entry) => numberOrZero(entry.odometerKm) > 0)
-      .sort((a, b) => entryDate(a).localeCompare(entryDate(b)) || timestamp(a).localeCompare(timestamp(b)));
+      .sort(compareFuelEntries);
     for (let index = 1; index < dateOrdered.length; index += 1) {
       const previous = dateOrdered[index - 1];
       const current = dateOrdered[index];
@@ -244,19 +240,21 @@ export function recalculateFuelChain(
       }
     }
 
-    const ordered = vehicleEntries
-      .filter((entry) => isOfficialEntry(entry, includePending))
-      .sort(compareFuelEntries);
+    const ordered = official.sort(compareFuelEntries);
+    const fullDates = new Set(ordered.filter(e => e.isFullTank).map(entryDate));
+    // A date alone cannot order a partial fill relative to a full fill on the same day.
+    const ambiguousDates = new Set(ordered.filter(e => !e.isFullTank && !numberOrZero(e.odometerKm)
+      && fullDates.has(entryDate(e))).map(entryDate));
 
     let anchor: WpisTankowania | null = null;
     let pendingEntries: WpisTankowania[] = [];
 
     for (const entry of ordered) {
       const liters = numberOrZero(entry.litry);
-      const gross = numberOrZero(entry.koszt);
+      const { gross } = fuelAmounts(entry, options.costSettings);
       const odometer = numberOrZero(entry.odometerKm);
       const isFullTank = entry.isFullTank ?? true;
-      const mathematicallyValid = liters > 0 && gross > 0 && odometer > 0;
+      const mathematicallyValid = liters > 0 && gross > 0 && (!isFullTank || odometer > 0);
 
       if (isFullTank && liters > 0) {
         if (liters > vehicle.tankCapacityLiters) {
@@ -271,7 +269,13 @@ export function recalculateFuelChain(
         }
       }
 
-      if (!mathematicallyValid || liters > vehicle.tankCapacityLiters) continue;
+      if (!mathematicallyValid || liters > vehicle.tankCapacityLiters || ambiguousDates.has(entryDate(entry))
+        || issues.get(entry.id)?.statuses.includes("invalid_odometer")) {
+        if (ambiguousDates.has(entryDate(entry))) addIssue(issues, entry.id, "needs_review", "Nieznana kolejność tankowań tego dnia; pominięto odcinek.");
+        anchor = null;
+        pendingEntries = [];
+        continue;
+      }
 
       if (!anchor) {
         if (isFullTank) {
@@ -307,8 +311,8 @@ export function recalculateFuelChain(
       }
 
       const cycleLiters = round2(pendingEntries.reduce((sum, item) => sum + numberOrZero(item.litry), 0));
-      const grossAmount = round2(pendingEntries.reduce((sum, item) => sum + numberOrZero(item.koszt), 0));
-      const netAmount = round2(pendingEntries.reduce((sum, item) => sum + fuelNetAmount(item), 0));
+      const grossAmount = round2(pendingEntries.reduce((sum, item) => sum + fuelAmounts(item, options.costSettings).gross, 0));
+      const netAmount = round2(pendingEntries.reduce((sum, item) => sum + fuelAmounts(item, options.costSettings).net, 0));
       const vatAmount = round2(grossAmount - netAmount);
       const consumption = round2((cycleLiters / distanceKm) * 100);
       const grossPerKm = round2(grossAmount / distanceKm);
@@ -374,6 +378,7 @@ export function recalculateWorkspaceFuelChains(
     (month) => data.miesiace?.[month]?.tankowanie ?? []
   );
   const result = recalculateFuelChain(allEntries, {
+    costSettings: { ...DEFAULT_COST_SETTINGS, ...data.ustawienia },
     vehicles,
     defaultVehicleId: vehicles.length === 1 ? vehicles[0].id : undefined,
     includePending: options?.includePending,

@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { DaneMiesiaca, FuelVehicleConfig, MiesiącId, WorkspaceData, WpisTankowania } from "@/lib/types";
+import type { DaneMiesiaca, FuelVehicleConfig, MiesiącId, WorkspaceData } from "@/lib/types";
 import { DRIVER_NAMES, DRIVER_VIEWS, type DriverId, type DriverView } from "@/lib/admin-navigation";
-import { assignDriverVehicle, driverMonth, driverMonths, driverVehicleHistory, updateDriverMonth, vehicleMonths } from "@/lib/driver-costs";
+import { assignDriverVehicle, driverMonth, driverMonths, driverOperatingCosts, driverVehicleHistory, updateDriverMonth, vehicleMonths } from "@/lib/driver-costs";
 import { domyslneDaneMiesiaca, formatZl, obliczWynikMiesiaca } from "@/lib/business-logic";
 import { getUstawienia } from "@/lib/tax";
+import type { Approval } from "@/lib/driver-approval";
 import type { FleetCommand } from "@/lib/fleet-commands";
 import type { SaveStatus } from "@/hooks/useWorkspace";
 import { KosztyTab } from "../tabs/KosztyTab";
@@ -17,7 +18,6 @@ import { DriverPeriod } from "./AdminNavigation";
 import { PodsumowanieTab } from "../tabs/PodsumowanieTab";
 import { logChange } from "@/lib/audit";
 import { IconCalendar, IconCar, IconChartBar, IconGasStation, IconMoneybag, IconNotes, IconPaperclip } from "../ui/icons";
-import "../admin-preview/admin-preview.css";
 
 const sectionIcons = {
   koszty: IconMoneybag, wyplata: IconCalendar, tankowanie: IconGasStation,
@@ -29,23 +29,22 @@ type Props = {
   token: string; userName: string; status: SaveStatus; busy: boolean;
   updateMonth: (updater: (month: DaneMiesiaca) => DaneMiesiaca) => void;
   updateWorkspace: (updater: (data: WorkspaceData) => WorkspaceData) => void;
-  save: (command: FleetCommand) => Promise<boolean>;
+  save: (command: FleetCommand | Approval) => Promise<boolean>;
   savePending: () => void;
-  moveFuel: (id: string, target: MiesiącId, patch: Partial<WpisTankowania>) => boolean;
   focus?: string | null;
   onCompany: () => void;
 };
-export function DriverWorkspace({ data, month, driver, view, onView, token, userName, status, busy, updateMonth, updateWorkspace, save, savePending, moveFuel, focus, onCompany }: Props) {
+export function DriverWorkspace({ data, month, driver, view, onView, token, userName, status, busy, updateMonth, updateWorkspace, save, savePending, focus, onCompany }: Props) {
   const all = data.miesiace[month] ?? domyslneDaneMiesiaca(month);
   const settings = getUstawienia(data);
   const vehicles = driverVehicleHistory(data, driver);
-  const [selectedVehicle, setSelectedVehicle] = useState("");
+  const [selectedVehicle, setSelectedVehicle] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("pojazd") ?? "");
   const vehicle = vehicles.find(v => v.id === selectedVehicle) ?? vehicles[0];
   const scoped = driverMonth(all, driver, data.vehicles, vehicle?.id);
   const months = useMemo(() => view === "statystyki" && vehicle ? vehicleMonths(data, vehicle.id) : driverMonths(data, driver, vehicle?.id), [data, driver, vehicle, view]);
-  const result = obliczWynikMiesiaca(month, driverMonth(all, driver, data.vehicles), settings);
-  const salary = driver === "rafal" ? result.rafal.payout : result.wynagrodzenieDoWyplaty;
-  const charges = driver === "rafal" ? result.rafal.charges : result.obciazeniaPracownika;
+  const result = obliczWynikMiesiaca(month, all, settings, data.miesiace);
+  const costs = driverOperatingCosts(all, result, driver, settings, data.vehicles);
+  const { salary, charges } = costs;
   const saveDisabled = busy || !!all.zamkniety?.locked || (status !== "saving" && status !== "error");
   const row = (label: string, value: number, total = false) => <div className={total ? "fc-total" : undefined}><dt>{label}</dt><dd>{formatZl(value)}</dd></div>;
   return <section aria-label={`Profil: ${DRIVER_NAMES[driver]}`}>
@@ -64,8 +63,8 @@ export function DriverWorkspace({ data, month, driver, view, onView, token, user
     {view === "koszty" && <div className="fc-ledger">
       <h2>Koszty kierowcy</h2><dl>
       {row("Wypłata kierowcy", salary)}{row("Podatek i składki pracownika", charges)}
-      {row("Paliwo", result.paliwo)}{row("Samochód i działalność", result.inne)}{row("Leasing", result.leasing)}
-      {row("Razem koszt kierowcy", salary + charges + result.paliwo + result.inne + result.leasing, true)}</dl>
+      {row("Paliwo", costs.fuel)}{row("Samochód i działalność", costs.other)}{row("Leasing", costs.leasing)}
+      {row("Razem koszt kierowcy", costs.total, true)}</dl>
     </div>}
     {(view === "samochod" || view === "tankowanie" || view === "statystyki") && <>
       <div className="mb-4 border-b border-line pb-4">
@@ -87,11 +86,11 @@ export function DriverWorkspace({ data, month, driver, view, onView, token, user
       wszystkieMiesiace={months} vehicles={vehicle ? [vehicle] : []} focusZgloszenieId={focus}
       payrollAction={view === "wyplata" ? <SaveDaysButton disabled={saveDisabled} onSave={savePending} /> : undefined}
       onUpdate={view === "wyplata" ? updateMonth : updater => updateMonth(prev => updateDriverMonth(prev, driver, data.vehicles, updater, vehicle?.id))}
-      onMoveTankowanie={moveFuel}
+      saveDecision={save}
     />}
     {view === "wyplata" && driver === "zenia" && <>
       <details className="fc-disclosure"><summary>Rozliczenie wypłaty, potrącenia i PDF</summary>
-        <PodsumowanieTab scope="payroll" miesiac={month} dane={all} ustawienia={settings} token={token} userName={userName} isAdmin onUpdate={updateMonth} />
+        <PodsumowanieTab months={data.miesiace} scope="payroll" miesiac={month} dane={all} ustawienia={settings} token={token} userName={userName} isAdmin onUpdate={updateMonth} />
       </details>
       <div className="admin-preview driver-embedded">
         <PayrollCloseout person="Żeni" month={month} state={all.zamkniety?.locked ? "locked" : status} onSave={savePending}
@@ -106,7 +105,7 @@ export function DriverWorkspace({ data, month, driver, view, onView, token, user
       </div>
     </>}
     {(view === "faktury" || view === "umowa" && driver === "rafal") && <div className="admin-preview driver-embedded">
-      {view === "umowa" ? <Payroll month={month} dane={all} save={save} busy={busy} /> : <PreviewDriver embedded
+      {view === "umowa" ? <Payroll month={month} dane={all} save={save} busy={busy} /> : <PreviewDriver months={data.miesiace} embedded
         key={`${driver}-${month}-${view}`} driver={driver} part={view === "faktury" ? "faktury" : "dni"} onPart={() => {}}
         month={month} dane={all} available settings={settings} drafts={all.rafal?.days ?? []} onDrafts={() => {}} onCompany={onCompany}
         live={{ busy, saveDay: day => save({ kind: "day", month, day }), payroll: null }}

@@ -160,7 +160,9 @@ export async function preserveWorkspaceDriverFields(current: WorkspaceData, subm
       seenFuel.add(entry.id);
       draft.tankowanie.push(await reconcileFuel(priorFuel.get(entry.id), entry, current, recipient));
     }
-    draft.zgloszenia = reconcileReports(old?.zgloszenia, draft.zgloszenia);
+    const reports = reconcileReports(old?.zgloszenia, draft.zgloszenia);
+    if (reports !== undefined) draft.zgloszenia = reports;
+    else delete draft.zgloszenia;
     // Rafal's separate payroll, including its report list, has dedicated writers.
     if (old?.rafal !== undefined) draft.rafal = old.rafal;
     else delete draft.rafal;

@@ -111,6 +111,7 @@ export function buildFuelStats(
     : dane.tankowanie ?? [];
   const vehicles = options.vehicles?.length ? options.vehicles : [DEFAULT_FUEL_VEHICLE];
   const recalculated = recalculateFuelChain(allEntries, {
+    costSettings: ustawienia,
     vehicles,
     defaultVehicleId: vehicles.length === 1 ? vehicles[0].id : undefined,
     includePending,

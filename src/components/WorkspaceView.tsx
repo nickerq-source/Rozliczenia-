@@ -18,7 +18,7 @@ import { UstawieniaTab } from "./tabs/UstawieniaTab";
 import { getUstawienia, podatkiRoku } from "@/lib/tax";
 import { companyPeriod } from "@/lib/company-settlement";
 import { UserNameModal } from "./UserNameModal";
-import { MiesiącId, Saldo5050Snapshot, WpisTankowania } from "@/lib/types";
+import { MiesiącId, Saldo5050Snapshot } from "@/lib/types";
 import { domyslneDaneMiesiaca, formatZlCaly } from "@/lib/business-logic";
 import { podsumujSaldo, zbierzPozycjeMiesiaca, tekstSalda } from "@/lib/rozliczenie-5050";
 import { getUserName, setUserName } from "@/lib/push";
@@ -251,52 +251,6 @@ export function WorkspaceView({ token, initialUserName, isAdmin = false }: Props
     updateMiesiac(aktywnyMiesiac, updater);
   }
 
-  function moveTankowanieDoMiesiaca(
-    id: string,
-    targetMonth: MiesiącId,
-    patch: Partial<WpisTankowania>
-  ): boolean {
-    if (monthLocked) return false;
-    if (data.miesiace[targetMonth]?.zamkniety?.locked) {
-      window.alert(`Miesiąc ${POLSKIE_MIESIACE[targetMonth]} jest zamknięty.`);
-      return false;
-    }
-
-    updateWorkspace((prev) => {
-      const source = prev.miesiace[aktywnyMiesiac] ?? domyslneDaneMiesiaca(aktywnyMiesiac);
-      const target = prev.miesiace[targetMonth] ?? domyslneDaneMiesiaca(targetMonth);
-      const entry = source.tankowanie.find((t) => t.id === id);
-      if (!entry) return prev;
-      if (targetMonth === aktywnyMiesiac) {
-        return {
-          ...prev,
-          miesiace: {
-            ...prev.miesiace,
-            [aktywnyMiesiac]: {
-              ...source,
-              tankowanie: source.tankowanie.map((t) => (t.id === id ? { ...t, ...patch } : t)),
-            },
-          },
-        };
-      }
-      return {
-        ...prev,
-        miesiace: {
-          ...prev.miesiace,
-          [aktywnyMiesiac]: {
-            ...source,
-            tankowanie: source.tankowanie.filter((t) => t.id !== id),
-          },
-          [targetMonth]: {
-            ...target,
-            tankowanie: [...(target.tankowanie ?? []), { ...entry, ...patch }],
-          },
-        },
-      };
-    });
-    return true;
-  }
-
   function toggleMonthLock() {
     const nazwa = POLSKIE_MIESIACE[aktywnyMiesiac];
     // Saldo 50/50 liczone teraz (miesiąc jeszcze otwarty) — snapshot na zamknięcie.
@@ -414,7 +368,7 @@ export function WorkspaceView({ token, initialUserName, isAdmin = false }: Props
                 <div className="min-w-0 space-y-4">
                   <DriverWorkspace key={location.driver} data={data} month={aktywnyMiesiac} driver={location.driver} view={location.view} onView={view => choose({ ...location, view })}
                     token={token} userName={userName ?? ""} status={saveStatus} busy={fleetBusy} save={saveFleet} savePending={savePending}
-                    updateMonth={handleUpdateMiesiac} updateWorkspace={updateWorkspace} moveFuel={moveTankowanieDoMiesiaca} focus={focusZgloszenie}
+                    updateMonth={handleUpdateMiesiac} updateWorkspace={updateWorkspace} focus={focusZgloszenie}
                     onCompany={() => choose({ ...location, area: "firma", tab: "zarobek", driver: undefined })} />
                 {monthLocked && <p className="text-sm text-amber-brand">Miesiąc zamknięty. Odblokowanie jest dostępne w podsumowaniu firmy.</p>}
                 <DriverHistory key={`${location.driver}-${aktywnyMiesiac}`} driver={location.driver} month={aktywnyMiesiac} token={token}
@@ -430,7 +384,6 @@ export function WorkspaceView({ token, initialUserName, isAdmin = false }: Props
                 </div>
               )}
 
-              {/* fieldset disabled = wszystkie pola i przyciski readonly */}
               <fieldset disabled={fleetBusy || (monthLocked && aktywnaZakladka !== "podsumowanie")} className={monthLocked ? "opacity-80" : undefined}>
                 <div className="space-y-4">
                   {aktywnaZakladka === "podsumowanie" && (
@@ -443,14 +396,16 @@ export function WorkspaceView({ token, initialUserName, isAdmin = false }: Props
                       userName={userName ?? ""}
                       onUpdate={monthLocked ? undefined : handleUpdateMiesiac}
                       isAdmin={isAdmin}
-                      period={isAdmin ? period : undefined}
                       podatki={podatki}
+                      period={isAdmin ? period : undefined}
                       taxForm={ustawienia.taxForm}
                       ustawienia={ustawienia}
                     />
                   )}
                   {aktywnaZakladka === "zarobek" && (
                     <ZarobekTab
+                      key={aktywnyMiesiac}
+                      months={data.miesiace}
                       sharedDrivers={useMenu}
                       miesiac={aktywnyMiesiac}
                       dane={daneMiesiaca}
@@ -473,7 +428,7 @@ export function WorkspaceView({ token, initialUserName, isAdmin = false }: Props
                       vehicles={data.vehicles}
                       saveStatus={saveStatus}
                       focusZgloszenieId={focusZgloszenie}
-                      onMoveTankowanie={moveTankowanieDoMiesiaca}
+                      saveDecision={saveFleet}
                     />
                   )}
                   {aktywnaZakladka === "zlecenia" && isAdmin && (

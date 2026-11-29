@@ -85,7 +85,7 @@ export function preparePreviewSnapshot(input: WorkspaceData): WorkspaceData {
 export function previewMonth(data: WorkspaceData, month: MiesiącId) {
   const dane: DaneMiesiaca = data.miesiace[month] ?? domyslneDaneMiesiaca(month);
   const settings = getUstawienia(data);
-  return { dane, settings, result: obliczWynikMiesiaca(month, dane, settings), tax: podatkiMiesiaca(data, month) };
+  return { dane, settings, result: obliczWynikMiesiaca(month, dane, settings, data.miesiace), tax: podatkiMiesiaca(data, month) };
 }
 
 export type PreviewDay = FleetDay;

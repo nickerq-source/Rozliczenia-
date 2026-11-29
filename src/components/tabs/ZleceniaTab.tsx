@@ -13,7 +13,7 @@ import type {
   WorkspaceData,
   ZlecenieLog,
 } from "@/lib/types";
-import { obliczLogistyka, LOGISTYK_START_MONTH } from "@/lib/logistyk";
+import { obliczLogistyka, LOGISTYK_START_MONTH, logisticsCurrentMonth } from "@/lib/logistyk";
 import { getLogistykUstawienia } from "@/lib/logistyk-settings";
 import { formatZl, formatZlCaly, parseNum } from "@/lib/business-logic";
 import { POLSKIE_MIESIACE } from "@/lib/dates";
@@ -283,7 +283,7 @@ export function ZleceniaTab({
             value={rozliczenie.autaBonus}
           />
           <div className="flex items-center justify-between border-t border-line pt-2 text-base font-extrabold">
-            <span className="text-white">Razem dla logistyka</span>
+            <span className="text-white">{miesiac > logisticsCurrentMonth() ? "Prognoza dla logistyka" : "Razem dla logistyka"}</span>
             <span className="tabular-nums text-amber-brand">{formatZl(rozliczenie.razem)}</span>
           </div>
         </div>

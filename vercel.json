@@ -1,4 +1,5 @@
 {
+  "buildCommand": "npm run build",
   "crons": [
     { "path": "/api/cron/auto-pay-invoices", "schedule": "0 5 * * *" },
     { "path": "/api/cron/note-reminders", "schedule": "0 7 * * *" },

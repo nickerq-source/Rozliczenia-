@@ -1,7 +1,7 @@
 # 015: owner rollout checklist
 
 **Stan wydania, 29 listopada 2026:** na głównym Vercelu potwierdzono wersję
-`9bbcc10`, zgodną ze starą bazą. Nie jest to potwierdzenie uruchomienia
+zgodną ze starą bazą. Nie jest to potwierdzenie uruchomienia
 migracji 015 ani wymiany ujawnionych haseł. Nie uznawaj testów na przykładowej
 bazie za odczyt produkcyjnych reguł. Oddzielnie od zmiany kodu trzeba
 zakończyć rotację kont i sprawdzić wynik kontroli w SQL Editor.
@@ -62,29 +62,36 @@ seed script, or instruction to replay the entire migrations directory.
 
 ## Rafał cutover
 
-| Order | Owner action | Pass condition |
-| --- | --- | --- |
-| 1 | Create the **Auth-only** account `rafal@papitrans.local` through trusted Auth administration, with `ban_duration=876000h`. Do not invite, sign in, or create a profile or driver row manually. | Record the Auth UUID privately. Its admin-controlled `app_metadata` contains the exact strings `papitrans_provisioning=rafal-security-015` and `papitrans_workspace=<UUID of Żenia's verified workspace>`. User-editable `user_metadata` does not count. |
-| 2 | Keep old app versions and writers paused. Apply 015, run [the original initial gate](checks/015_postconditions.sql) and review [the catalog](checks/015_catalog.sql). | Still only Żenia bound, two admins, legacy Logistyk, no verified push endpoints. A dormant Auth account alone does not change this. |
-| 3 | Run [the entire onboarding SQL](operations/015_onboard_rafal.sql) once as database owner during maintenance. | It rechecks the initial gate under locks **before** the first write. Only three rows are inserted atomically: the exact driver profile, the active `rafal` driver row, and a dedicated audit receipt. No Auth, pay, workspace JSON, existing profile or driver row is updated. |
-| 4 | Run [the two-binding pre-activation gate](checks/015_rafal_pre_activation.sql). Deploy the matching application with the account **still banned**, then repeat this read-only gate. | Exactly `zenia` and `rafal` in the verified workspace, distinct Auth and driver UUIDs, correct roles and receipt, original admins and Logistyk role intact. Rafał still has no sign-in or session and retains the long ban. Do not try a real login as part of this check. |
-| 5 | Only after the owner has arranged secure, out-of-band credential delivery and separately authorized access, complete delivery and lift the ban through trusted Auth administration. | This is a separate owner action, never performed by either SQL file. Keep passwords, recovery links and tokens out of SQL, chat, logs and Git. After activation, verify the normal mobile driver view under the owner's rollout procedure. |
+Wydanie integracyjne wymaga także `migrations/016_driver_decision.sql`.
+Zastosuj je w tym samym oknie serwisowym po pomyślnej kontroli 015 i powiązaniu Rafała,
+przed uruchomieniem nowej aplikacji. Nie uruchamiaj dawnej roboczej migracji 014.
+016 dodaje wyłącznie transakcję dla serwera: decyzja administratora, zapis historii
+i powiadomienie administratorów. Zwykłe sesje użytkowników nie mogą wywołać tej funkcji.
+Przed wdrożeniem ponownie sprawdź powiązania, reguły dostępu oraz `npm run check:release-schema`.
 
-Use the complete files in SQL Editor; they have no psql-only commands. The
-onboarding transaction briefly blocks concurrent writes to Auth users/sessions
-and app identity, push and audit tables. On lock timeout, missing identity,
-wrong metadata, prior sign-in/session, short ban, or an existing partial or
-conflicting record, stop and investigate. Do not rename, delete or reassign
-Żenia, Logistyk or an existing driver to make the gate pass. The ban is
-checked from the stored expiry against creation plus 876000 hours (one minute
-of timestamp tolerance), and must still be in force.
+1. **Prepare, do not activate.** Create only the Auth account
+   `rafal@papitrans.local`, with `ban_duration=876000h`. Set trusted
+   `app_metadata.papitrans_provisioning` to `rafal-security-015` and
+   `app_metadata.papitrans_workspace` to Żenia's verified workspace UUID.
+   Do not invite, sign in, or create profile/driver rows manually.
+2. **Initial gate.** Keep writers and old deployments paused. After 015,
+   run the [original one-driver gate](checks/015_postconditions.sql) and
+   review [the catalog](checks/015_catalog.sql). Only Żenia should be bound.
+3. **Bind.** Run the [whole owner SQL file](operations/015_onboard_rafal.sql)
+   in SQL Editor during maintenance. It briefly locks Auth and app tables,
+   repeats the initial gate, then inserts only Rafał's profile, driver row
+   and audit receipt. No Auth or pay data is changed.
+4. **Deploy with the ban in place.** Run the [two-binding check](checks/015_rafal_pre_activation.sql)
+   before and after deployment. It requires the distinct Żenia/Rafał bindings,
+   intact admin and Logistyk roles, the expected long ban, and no Rafał session
+   or prior sign-in. On any mismatch or timeout, stop. Do not reassign or delete rows.
+5. **Activate separately.** Keep the ban until the owner arranges secure
+   out-of-band password delivery and authorizes activation. Only then lift it
+   through Auth administration. No passwords in SQL, logs, chat or Git.
 
-A retry recognizes only the transaction's exact audit receipt **and** both
-matching bindings. A previously approved active account is not re-banned,
-rewritten or re-enabled. The pre-activation gate intentionally fails after
-activation; use it before releasing access, not as a general health check.
-If deployment is delayed or a check fails, leave the ban in place. Do not
-roll back by deleting the driver's account, payroll history or audit record.
+A retry validates both identities and the original receipt without writing,
+even after legitimate activation. The pre-activation check intentionally
+fails after activation; do not weaken either gate.
 
 ## Authorization and future provisioning
 

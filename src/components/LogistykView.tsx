@@ -5,8 +5,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { logoutPrivateSession } from "@/lib/private-session";
 import { formatZl } from "@/lib/business-logic";
-import { POLSKIE_MIESIACE, getDefaultMonth } from "@/lib/dates";
-import { RozliczenieLogistyka } from "@/lib/logistyk";
+import { POLSKIE_MIESIACE } from "@/lib/dates";
+import type { logisticsStatement, PublicLogisticsMonth } from "@/lib/logistyk";
 import { MiesiącId } from "@/lib/types";
 import { Card } from "./ui/Card";
 import { IconUsers, IconMoneybag, IconLoader, IconLock } from "./ui/icons";
@@ -22,8 +22,8 @@ function procent(value: number): string {
 }
 
 export function LogistykView({ name }: { name: string }) {
-  const [miesiace, setMiesiace] = useState<RozliczenieLogistyka[] | null>(null);
-  const [razemOkres, setRazemOkres] = useState(0);
+  const [statement, setStatement] = useState<ReturnType<typeof logisticsStatement> | null>(null);
+  const miesiace = statement?.miesiace;
   const [error, setError] = useState(false);
   const [aktywna, setAktywna] = useState<Zakladka>("wszystko");
 
@@ -32,21 +32,15 @@ export function LogistykView({ name }: { name: string }) {
       try {
         const r = await fetch("/api/logistyk/rozliczenie");
         if (!r.ok) throw new Error();
-        const j = await r.json();
-        setMiesiace(j.miesiace ?? []);
-        setRazemOkres(j.razemOkres ?? 0);
-        // domyślnie aktualny miesiąc (jeśli jest na liście), inaczej ostatni z danymi
-        const lista = (j.miesiace ?? []) as RozliczenieLogistyka[];
-        const biezacy = getDefaultMonth();
-        if (lista.some((m) => m.miesiac === biezacy)) setAktywna(biezacy);
-        else if (lista.length) setAktywna(lista[lista.length - 1].miesiac);
+        const j: ReturnType<typeof logisticsStatement> = await r.json();
+        setStatement(j);
+        setAktywna(j.miesiace.filter(m => !m.prognoza).at(-1)?.miesiac ?? "wszystko");
       } catch {
         setError(true);
       }
     })();
   }, []);
 
-  const wyloguj = logoutPrivateSession;
 
   const wybrany = useMemo(
     () => (aktywna === "wszystko" ? null : miesiace?.find((m) => m.miesiac === aktywna) ?? null),
@@ -66,7 +60,7 @@ export function LogistykView({ name }: { name: string }) {
           </div>
           <button
             type="button"
-            onClick={wyloguj}
+            onClick={logoutPrivateSession}
             className="rounded-lg border border-line px-3 py-1.5 text-xs font-bold text-dim hover:text-ink"
           >
             Wyloguj
@@ -79,7 +73,7 @@ export function LogistykView({ name }: { name: string }) {
             <TabBtn active={aktywna === "wszystko"} onClick={() => setAktywna("wszystko")}>Wszystko</TabBtn>
             {miesiace.map((m) => (
               <TabBtn key={m.miesiac} active={aktywna === m.miesiac} onClick={() => setAktywna(m.miesiac)}>
-                {POLSKIE_MIESIACE[m.miesiac].slice(0, 3)}
+                {POLSKIE_MIESIACE[m.miesiac].slice(0, 3)}{m.prognoza && " · prognoza"}
               </TabBtn>
             ))}
           </div>
@@ -89,7 +83,7 @@ export function LogistykView({ name }: { name: string }) {
       <main className="mx-auto max-w-2xl space-y-4 p-4">
         {error ? (
           <Card><p className="text-sm text-red-300">Nie udało się wczytać rozliczenia. Odśwież stronę.</p></Card>
-        ) : miesiace === null ? (
+        ) : !statement || !miesiace ? (
           <Card><p className="flex items-center gap-2 text-sm text-dim"><IconLoader size={15} /> Wczytuję rozliczenie…</p></Card>
         ) : miesiace.length === 0 ? (
           <Card><p className="text-sm text-dim">Brak rozliczeń (logistyk rozliczany od sierpnia 2026).</p></Card>
@@ -102,8 +96,9 @@ export function LogistykView({ name }: { name: string }) {
                   <IconMoneybag size={20} />
                 </span>
                 <div className="flex-1">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-dim">Łącznie od sierpnia</p>
-                  <p className="text-2xl font-extrabold tabular-nums text-amber-brand">{formatZl(razemOkres)}</p>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-dim">Należne narastająco do: {POLSKIE_MIESIACE[statement.biezacy]}</p>
+                  <p className="text-2xl font-extrabold tabular-nums text-amber-brand">{formatZl(statement.razemOkres)}</p>
+                  {miesiace.some(m => m.prognoza) && <p className="text-xs text-dim">Prognoza do końca roku: {formatZl(statement.prognozaRoczna)}</p>}
                 </div>
               </div>
               <p className="mt-2 text-[11px] text-dim">
@@ -122,7 +117,7 @@ export function LogistykView({ name }: { name: string }) {
                     onClick={() => setAktywna(m.miesiac)}
                     className="flex w-full items-center justify-between gap-3 py-2.5 text-left hover:opacity-80"
                   >
-                    <span className="text-sm font-bold text-white">{POLSKIE_MIESIACE[m.miesiac]} 2026</span>
+                    <span className="text-sm font-bold text-white">{POLSKIE_MIESIACE[m.miesiac]} 2026{m.prognoza && " · prognoza"}</span>
                     <span className="tabular-nums text-base font-extrabold text-amber-brand">{formatZl(m.razem)}</span>
                   </button>
                 ))}
@@ -130,7 +125,7 @@ export function LogistykView({ name }: { name: string }) {
             </Card>
           </>
         ) : wybrany ? (
-          <MiesiacCard m={wybrany} />
+          <MiesiacCard m={wybrany} biezacy={statement.biezacy} />
         ) : (
           <Card><p className="text-sm text-dim">Brak danych za ten miesiąc.</p></Card>
         )}
@@ -158,11 +153,11 @@ function TabBtn({ active, onClick, children }: { active: boolean; onClick: () =>
   );
 }
 
-function MiesiacCard({ m }: { m: RozliczenieLogistyka }) {
+function MiesiacCard({ m, biezacy }: { m: PublicLogisticsMonth; biezacy: MiesiącId }) {
   return (
     <Card>
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-extrabold uppercase tracking-wider text-white">{POLSKIE_MIESIACE[m.miesiac]} 2026</h2>
+        <h2 className="text-sm font-extrabold uppercase tracking-wider text-white">{POLSKIE_MIESIACE[m.miesiac]} 2026{m.prognoza && " · prognoza"}</h2>
         <span className="tabular-nums text-lg font-extrabold text-amber-brand">{formatZl(m.razem)}</span>
       </div>
 
@@ -171,11 +166,12 @@ function MiesiacCard({ m }: { m: RozliczenieLogistyka }) {
           label={`${procent(m.ustawienia.prowizjaZlecenProcent)}% z netto zleceń (${formatZl(m.zleceniaNettoRazem)})${m.ustawienia.liczProwizjeZlecen ? "" : " — wyłączone"}`}
           value={m.prowizja12}
         />
-        <LogistykProwizja5Breakdown rozliczenie={m} />
+        {"naCzysto" in m && <LogistykProwizja5Breakdown rozliczenie={m} />}
         <Wiersz
           label={`Za auta (${m.perAuto.length} × ${formatZl(m.ustawienia.bonusZaAuto)})${m.ustawienia.liczBonusZaAuta ? "" : " — wyłączone"}`}
           value={m.autaBonus}
         />
+        <Wiersz label={`Należne narastająco do: ${POLSKIE_MIESIACE[Math.min(m.miesiac, biezacy)]}`} value={m.nalezneNarastajaco} />
       </div>
 
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -188,7 +184,7 @@ function MiesiacCard({ m }: { m: RozliczenieLogistyka }) {
               <div className="flex justify-between"><span className="text-dim">Netto zleceń</span><span className="tabular-nums text-ink">{formatZl(a.zleceniaNetto)}</span></div>
               <div className="flex justify-between"><span className="text-dim">{procent(m.ustawienia.prowizjaZlecenProcent)}% ze zleceń</span><span className="tabular-nums text-ink">{formatZl(a.prowizja12)}</span></div>
               <div className="flex justify-between"><span className="text-dim">Za auto</span><span className="tabular-nums text-green-300">{formatZl(a.bonus)}</span></div>
-              {a.prowizja5 > 0 && (
+              {a.prowizja5 !== undefined && a.prowizja5 > 0 && (
                 <div className="flex justify-between"><span className="text-dim">{procent(m.ustawienia.prowizjaNaCzystoProcent)}% z „na czysto”</span><span className="tabular-nums text-ink">{formatZl(a.prowizja5)}</span></div>
               )}
               <div className="flex justify-between border-t border-line/60 pt-1 font-bold"><span className="text-white">Łącznie za auto</span><span className="tabular-nums text-amber-brand">{formatZl(a.lacznie)}</span></div>

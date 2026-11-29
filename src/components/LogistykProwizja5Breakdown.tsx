@@ -1,12 +1,12 @@
 import { formatZl } from "@/lib/business-logic";
-import type { RozliczenieLogistyka } from "@/lib/logistyk";
+import type { LogisticsProfit, RozliczenieLogistyka } from "@/lib/logistyk";
 
 export function LogistykProwizja5Breakdown({
   rozliczenie,
 }: {
-  rozliczenie: RozliczenieLogistyka;
+  rozliczenie: LogisticsProfit & Pick<RozliczenieLogistyka, "ustawienia">;
 }) {
-  if (!rozliczenie.ustawienia.liczProwizjeNaCzysto) return null;
+  if (!rozliczenie.ustawienia.liczProwizjeNaCzysto || !rozliczenie.ustawienia.prowizjaNaCzystoProcent) return null;
 
   const stawkaNaCzysto = rozliczenie.ustawienia.prowizjaNaCzystoProcent;
   const stawkaZlecen = rozliczenie.ustawienia.prowizjaZlecenProcent;
@@ -22,7 +22,7 @@ export function LogistykProwizja5Breakdown({
           value={rozliczenie.naCzysto}
         />
         <BreakdownRow
-          label={rozliczenie.ustawienia.liczProwizjeZlecen
+          label={rozliczenie.ustawienia.liczProwizjeZlecen && stawkaZlecen > 0
             ? `Minus zlecenia Żeni objęte już prowizją ${stawkaZlecen}%`
             : "Prowizja od zleceń wyłączona — bez pomniejszenia"}
           value={rozliczenie.zleceniaZeniOdjeteOdPodstawy}

@@ -8,7 +8,7 @@ import { formatZl } from "@/lib/business-logic";
 import { cn } from "@/lib/utils";
 import { useAppBackLayer } from "@/lib/mobile-navigation";
 import type { PDFManualAddition, PDFManualAdditionType, PDFRecordOverride, PDFImportDiagnosticRow } from "@/lib/types";
-import { recalculateInvoiceImport as calculateFilteredResult, type InvoicePreview } from "@/lib/invoice-import";
+import { invoiceReviewError, recalculateInvoiceImport as calculateFilteredResult, type InvoicePreview } from "@/lib/invoice-import";
 import { grossMoney, invoiceDate, isAdditionalInvoiceRow, orderKey, sumMoney } from "@/lib/invoice-settlement";
 import { InvoiceRowCorrection, type InvoiceCorrection } from "./InvoiceRowCorrection";
 import { matchesInvoiceDriver } from "@/lib/driver-identity";
@@ -402,8 +402,11 @@ export function ImportModal({
     if ((dateFrom && !invoiceDate(dateFrom)) || (dateTo && !invoiceDate(dateTo)) || (dateFrom && dateTo && dateFrom > dateTo)) {
       alert("Popraw zakres dat przed zapisem."); return;
     }
-    if ((reviewRows.length > 0 || (documentCheck && !documentCheck.matched)) &&
-      !window.confirm(`Import wymaga sprawdzenia. Niepewnych pozycji: ${reviewRows.length}. Nie zostaną doliczone do zarobku. Zapisać częściowy wynik z ostrzeżeniami?`)) return;
+    if (!currentFiltered) return;
+    const reviewError = invoiceReviewError(currentFiltered);
+    if (reviewError) { alert(reviewError); return; }
+    if (documentCheck && !documentCheck.matched &&
+      !window.confirm("Kontrola całego dokumentu wykazała ostrzeżenia. Czy po sprawdzeniu dokumentu zapisać wybrane pozycje?")) return;
     onConfirm(currentFiltered);
   }
 

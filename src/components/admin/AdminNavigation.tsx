@@ -5,7 +5,6 @@ import type { ReactNode } from "react";
 import { TabSwitch } from "../TabSwitch";
 import { IconCalendar, IconChartBar, IconUsers, IconChevronDown, IconCheck } from "../ui/icons";
 import { POLSKIE_MIESIACE, ROK } from "@/lib/dates";
-import "./driver-console.css";
 import { DriverAvatar } from "./DriverAvatar";
 import { PapiTransWordmark } from "./PapiTransWordmark";
 

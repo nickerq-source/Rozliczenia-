@@ -324,6 +324,7 @@ test("legacy workspace saves preserve Rafal payroll and undo history; require cu
     "@/lib/supabase-server": { getSessionProfile: async () => ({ role: "admin", workspace_id: "own" }), getServerSupabase: async () => ({ from: () => q }) },
     "@/lib/recalculate-fuel-chain": require("../src/lib/recalculate-fuel-chain.ts"),
     "@/lib/owner-transfers": require("../src/lib/owner-transfers.ts"),
+    "@/lib/workspace-save": require("../src/lib/workspace-save.ts"),
     "@/lib/workspace-driver-fields": require("../src/lib/workspace-driver-fields.ts"),
     "@/lib/driver-binding-server": require("../src/lib/driver-binding-server.ts"),
   };

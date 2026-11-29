@@ -1,6 +1,7 @@
-import type { FakturaWeek, PDFImportAudit, PDFImportData, PDFImportDiagnosticRow, PDFImportFilter, PDFManualAddition, PDFRecordOverride } from "./types";
+import type { FakturaWeek, MiesiącId, PDFImportAudit, PDFImportData, PDFImportDiagnosticRow, PDFImportFilter, PDFManualAddition, PDFRecordOverride, WorkspaceData } from "./types";
 import { KIEROWCA, TYP_TRANSPORTU, VAT } from "./config";
-import { applyInvoiceCorrection, checkInvoiceDocument, orderKey, settleInvoiceRows, sumMoney } from "./invoice-settlement";
+import { ROK } from "./dates";
+import { applyInvoiceCorrection, checkInvoiceDocument, invoiceDate, orderKey, settleInvoiceRows, sumMoney } from "./invoice-settlement";
 
 export interface InvoicePreview extends PDFImportAudit {
   filters?: PDFImportFilter;
@@ -55,15 +56,46 @@ export function saveInvoicePreview(preview: InvoicePreview, name: string, number
   return { ...rest, nazwaPliku: name, numerFaktury: number, pozycjeUwzglednione: includedRows, pozycjeOdrzucone: rejectedRows };
 }
 
+export function sameInvoiceDocumentRange(saved: PDFImportData, number: string | null, preview: InvoicePreview): boolean {
+  return !!number && number === saved.numerFaktury &&
+    (saved.invoiceImportDateFrom ?? saved.filters?.dateFrom ?? saved.zakresOd) === (preview.invoiceImportDateFrom ?? preview.filters?.dateFrom ?? preview.zakresOd) &&
+    (saved.invoiceImportDateTo ?? saved.filters?.dateTo ?? saved.zakresDo) === (preview.invoiceImportDateTo ?? preview.filters?.dateTo ?? preview.zakresDo);
+}
+
 /** Same date range is NOT identity: a main invoice and supplement may coexist. */
 export function findInvoiceImportConflict(invoices: FakturaWeek[], number: string | null, preview: InvoicePreview, ignoreId?: string) {
   const keys = new Set((preview.includedRows ?? []).map(row => orderKey(row.orderNumber)));
   return invoices.find(invoice => {
     const saved = invoice.pdfImport;
     if (!saved || invoice.id === ignoreId) return false;
-    const sameDocumentRange = number && saved.numerFaktury === number &&
-      (saved.invoiceImportDateFrom ?? saved.filters?.dateFrom ?? saved.zakresOd) === (preview.invoiceImportDateFrom ?? preview.filters?.dateFrom ?? preview.zakresOd) &&
-      (saved.invoiceImportDateTo ?? saved.filters?.dateTo ?? saved.zakresDo) === (preview.invoiceImportDateTo ?? preview.filters?.dateTo ?? preview.zakresDo);
-    return sameDocumentRange || (saved.pozycjeUwzglednione ?? []).some(row => keys.has(orderKey(row.orderNumber)));
+    return sameInvoiceDocumentRange(saved, number, preview) || (saved.pozycjeUwzglednione ?? []).some(row => keys.has(orderKey(row.orderNumber)));
   });
+}
+
+export function findWorkspaceInvoiceConflict(months: WorkspaceData["miesiace"], month: MiesiącId,
+  number: string | null, preview: InvoicePreview, ignoreId?: string) {
+  for (const [key, other] of Object.entries(months)) {
+    const invoice = findInvoiceImportConflict(other?.faktury ?? [], number, preview, Number(key) === month ? ignoreId : undefined);
+    if (invoice) return { month: Number(key), invoice };
+  }
+}
+
+export function invoiceReviewError(preview: InvoicePreview): string | null {
+  if (preview.reviewRows?.length) return "Najpierw popraw lub wyklucz pozycje wymagające sprawdzenia.";
+  if (!preview.includedRows?.length && !preview.dodatkiReczne?.some(a => a.addToInvoice)) return "Brak zaakceptowanych pozycji faktury.";
+  return null;
+}
+
+export function invoiceImportError(months: WorkspaceData["miesiace"], month: MiesiącId,
+  number: string | null, preview: InvoicePreview, ignoreId?: string): string | null {
+  const review = invoiceReviewError(preview);
+  if (review) return review;
+  const conflict = findWorkspaceInvoiceConflict(months, month, number, preview, ignoreId);
+  if (conflict) return `Te pozycje są już zapisane: ${conflict.invoice.label}, miesiąc ${conflict.month}. Otwórz istniejącą fakturę zamiast dodawać kopię.`;
+  const from = invoiceDate(preview.zakresOd), to = invoiceDate(preview.zakresDo);
+  const period = `${ROK}-${String(month).padStart(2, "0")}`;
+  if (!from || !to || from > to || from.slice(0, 7) > period || to.slice(0, 7) < period) {
+    return "Zakres rozliczanych pozycji nie pokrywa wybranego miesiąca. Zmień miesiąc lub zakres importu.";
+  }
+  return null;
 }

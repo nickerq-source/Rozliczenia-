@@ -9,6 +9,8 @@ import {
   LogistykUstawienia,
 } from "./types";
 import { podatkiMiesiaca } from "./tax";
+import { fleetDriverKey } from "./driver-identity";
+import { MIESIACE_ZAKRESU, ROK } from "./dates";
 import { parseNum } from "./business-logic";
 import { calculateLogisticsProfitShare } from "./logistyk-calculation";
 import { DOMYSLNE_USTAWIENIA_LOGISTYKA, getLogistykUstawienia } from "./logistyk-settings";
@@ -59,6 +61,48 @@ export interface RozliczenieLogistyka {
   razem: number;
 }
 
+export type LogisticsProfit = Pick<RozliczenieLogistyka, "naCzysto" | "zleceniaZeniOdjeteOdPodstawy" | "podstawa5" | "prowizja5">;
+type PublicMonth = Pick<RozliczenieLogistyka, "miesiac" | "ustawienia" | "zleceniaReczneDoRozliczenia" |
+  "zleceniaAutomatyczne" | "wykluczoneDodatkiAutomatyczne" | "zleceniaNettoRazem" | "prowizja12" | "autaBonus" | "razem"> & {
+  perAuto: (Omit<LogistykAutoRozliczenie, "prowizja5"> & { prowizja5?: number })[];
+  prognoza: boolean;
+  nalezneNarastajaco: number;
+};
+export type PublicLogisticsMonth = PublicMonth | (PublicMonth & LogisticsProfit);
+
+export function logisticsCurrentMonth(now = new Date()): MiesiącId {
+  const parts = new Intl.DateTimeFormat("en", { year: "numeric", month: "numeric", timeZone: "Europe/Warsaw" }).formatToParts(now);
+  const year = Number(parts.find(p => p.type === "year")?.value);
+  const month = Number(parts.find(p => p.type === "month")?.value);
+  return MIESIACE_ZAKRESU.find(m => year === ROK && m >= month) ?? (year < ROK ? 6 : 12);
+}
+
+export function logisticsStatement(data: WorkspaceData, biezacy = logisticsCurrentMonth()) {
+  let razemOkres = 0;
+  let prognozaRoczna = 0;
+  const miesiace: PublicLogisticsMonth[] = [];
+  for (const month of MIESIACE_ZAKRESU) {
+    if (month < LOGISTYK_START_MONTH) continue;
+    const r = obliczLogistyka(data, month);
+    if (!r.razem && !r.zleceniaNettoRazem && !r.zleceniaReczne.length) continue;
+    const prognoza = month > biezacy;
+    if (!prognoza) razemOkres = r2(razemOkres + r.razem);
+    prognozaRoczna = r2(prognozaRoczna + r.razem);
+    const showProfit = r.ustawienia.liczProwizjeNaCzysto && r.ustawienia.prowizjaNaCzystoProcent > 0;
+    // Allowlist for the logistics role; never serialize the internal settlement.
+    miesiace.push({
+      miesiac: month, ustawienia: r.ustawienia, prognoza, nalezneNarastajaco: razemOkres,
+      zleceniaReczneDoRozliczenia: r.zleceniaReczneDoRozliczenia, zleceniaAutomatyczne: r.zleceniaAutomatyczne,
+      wykluczoneDodatkiAutomatyczne: r.wykluczoneDodatkiAutomatyczne, zleceniaNettoRazem: r.zleceniaNettoRazem,
+      prowizja12: r.prowizja12, autaBonus: r.autaBonus, razem: r.razem,
+      perAuto: r.perAuto.map(({ prowizja5, ...auto }) => showProfit ? { ...auto, prowizja5 } : auto),
+      ...(showProfit ? { naCzysto: r.naCzysto, podstawa5: r.podstawa5, prowizja5: r.prowizja5,
+        zleceniaZeniOdjeteOdPodstawy: r.zleceniaZeniOdjeteOdPodstawy } : {}),
+    });
+  }
+  return { miesiace, biezacy, razemOkres, prognozaRoczna };
+}
+
 export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): RozliczenieLogistyka {
   const dane = data.miesiace?.[miesiac];
   const ustawienia = getLogistykUstawienia(dane?.logistykUstawienia);
@@ -70,10 +114,6 @@ export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): Rozli
   );
   const automatyczne = automaticResult.included;
   const wykluczoneDodatkiAutomatyczne = automaticResult.excluded;
-  const wszystkieAutomatyczneKandydaty = [
-    ...automatyczne,
-    ...wykluczoneDodatkiAutomatyczne,
-  ];
   const {
     included: reczneDoRozliczenia,
     duplicates: pominieteDuplikatyReczne,
@@ -88,13 +128,13 @@ export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): Rozli
     const zeniZPozycji = automatyczne.filter(
       (order) => order.sourceInvoiceId === f.id && order.plate === AUTO_ZENI
     );
-    const zeniKandydaci = wszystkieAutomatyczneKandydaty.filter(
-      (order) => order.sourceInvoiceId === f.id && order.plate === AUTO_ZENI
-    );
-    zeniNetto += zeniKandydaci.length > 0
-      ? zeniZPozycji.reduce((sum, order) => sum + parseNum(order.wartoscNetto), 0)
-      : parseNum(pi.zleceniaNetto);
-    zeniLiczba += zeniKandydaci.length > 0 ? zeniZPozycji.length : parseNum(pi.ileZlecen);
+    const names = pi.filters?.driverNames?.length ? pi.filters.driverNames : [pi.filters?.driverName ?? ""];
+    const legacyZenia = !pi.sourceRows?.length && pi.pozycjeUwzglednione === undefined &&
+      parseNum(pi.ileZlecen) > 0 && parseNum(pi.zleceniaNetto) > 0 && parseNum(pi.zleceniaNetto) <= pi.netto &&
+      names.length === 1 && fleetDriverKey(names[0]) === "YEVHENII PITIANIN";
+    zeniNetto += legacyZenia ? parseNum(pi.zleceniaNetto)
+      : zeniZPozycji.reduce((sum, order) => sum + parseNum(order.wartoscNetto), 0);
+    zeniLiczba += legacyZenia ? parseNum(pi.ileZlecen) : zeniZPozycji.length;
   }
   zeniNetto = r2(zeniNetto);
 
@@ -109,7 +149,10 @@ export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): Rozli
   // czyli uwzględniać również VAT. Odejmujemy tylko zlecenia Żeni, bo to one są
   // częścią faktur budujących ten wynik i jednocześnie dostały prowizję od zleceń.
   const naCzysto = podatkiMiesiaca(data, miesiac).cashflowPoPodatkach;
-  const zleceniaZeniOdjeteOdPodstawy = ustawienia.liczProwizjeZlecen ? zeniNetto : 0;
+  const prowizjaZlecenRate = ustawienia.liczProwizjeZlecen
+    ? ustawienia.prowizjaZlecenProcent / 100
+    : 0;
+  const zleceniaZeniOdjeteOdPodstawy = prowizjaZlecenRate > 0 ? zeniNetto : 0;
   const prowizjaNaCzystoRate = ustawienia.liczProwizjeNaCzysto
     ? ustawienia.prowizjaNaCzystoProcent / 100
     : 0;
@@ -119,9 +162,6 @@ export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): Rozli
     prowizjaNaCzystoRate
   );
 
-  const prowizjaZlecenRate = ustawienia.liczProwizjeZlecen
-    ? ustawienia.prowizjaZlecenProcent / 100
-    : 0;
   const bonusZaAuto = ustawienia.liczBonusZaAuta ? ustawienia.bonusZaAuto : 0;
 
   const perAuto: LogistykAutoRozliczenie[] = LOGISTYK_AUTA.map((auto) => {

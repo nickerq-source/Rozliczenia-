@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSupabase, getSessionProfile } from "@/lib/supabase-server";
-import { recalculateWorkspaceFuelChains } from "@/lib/recalculate-fuel-chain";
+import { checkDecisionTransitions, prepareWorkspaceSave, WorkspaceSaveError } from "@/lib/workspace-save";
 import type { WorkspaceData } from "@/lib/types";
-import { preserveOwnerTransfers } from "@/lib/owner-transfers";
 import { driverRecipient } from "@/lib/driver-binding-server";
 import { preserveWorkspaceDriverFields, WorkspaceDriverFieldError } from "@/lib/workspace-driver-fields";
 
@@ -47,16 +46,16 @@ export async function PUT(req: NextRequest, { params }: Params) {
   const revision = req.headers.get("if-match");
   if (!revision || revision !== current.updated_at) return NextResponse.json({ error: "Dane zmieniły się lub aplikacja jest nieaktualna. Odśwież panel przed kolejnym zapisem." }, { status: 409 });
   if (!body) return NextResponse.json({ error: "Nieprawidłowe dane" }, { status: 400 });
-  let candidate: WorkspaceData;
+  let recalculated: WorkspaceData;
   try {
-    candidate = await preserveWorkspaceDriverFields(current.data, body, profile.name,
+    const candidate = await preserveWorkspaceDriverFields(current.data, body, profile.name,
       key => driverRecipient(supabase, token, key));
+    checkDecisionTransitions(current.data, candidate);
+    recalculated = prepareWorkspaceSave(current.data, candidate);
   } catch (err) {
-    if (err instanceof WorkspaceDriverFieldError) return NextResponse.json({ error: err.message }, { status: 400 });
+    if (err instanceof WorkspaceDriverFieldError || err instanceof WorkspaceSaveError) return NextResponse.json({ error: err.message }, { status: 400 });
     throw err;
   }
-  candidate.fleetHistory = current.data.fleetHistory;
-  const recalculated = recalculateWorkspaceFuelChains(preserveOwnerTransfers(current.data, candidate)).data;
   const updatedAt = new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString();
 
   const { data: saved, error } = await supabase
