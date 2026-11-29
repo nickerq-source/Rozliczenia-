@@ -172,6 +172,27 @@ Changed files for the calendar:
 - `scripts/test-admin-workspace-ui.cjs`
 - `docs/FLEET_LIVE.md`
 
+### November 29: shared sales invoices and December logistics roster
+
+Shared imports use the PDF driver column, never the route, notes or plate. Pitianin
+and Gustab contribute to one booked invoice; each driver's accepted rows and
+invoiced manual additions are shown separately at net value. VAT is calculated
+on the invoice, not by summing independently rounded driver VAT amounts.
+Szady is excluded from company revenue; an unknown driver needs an explicit
+correction or exclusion before saving. Existing saved invoices are not rewritten.
+
+Through November 2026 there are three logistics cars, including Artur on KK2063A.
+From the December settlement Artur has KK186EL and Rafał has KK2063A. The optional
+per-car bonus uses the roster for the settlement month. Artur's qualifying PDF
+orders still count for logistics, not for company sales; Damian's separate
+import is unchanged. The profit-share base and payroll rules were not changed.
+
+Changed files for this update:
+- Import: `src/app/api/import-invoice/route.ts`, `src/lib/driver-identity.ts`, `src/lib/invoice-table.ts`, `src/lib/invoice-settlement.ts`, `src/lib/invoice-import.ts`, `src/lib/fleet-commands.ts`, `src/lib/types.ts`.
+- Views: `src/components/WorkspaceView.tsx`, `src/components/ImportModal.tsx`, `src/components/admin-preview/AdminPreview.tsx`, `src/components/tabs/ZleceniaTab.tsx`.
+- Logistics: `src/lib/logistyk-auta.ts`, `src/lib/logistyk-orders.ts`, `src/lib/logistyk.ts`.
+- Verification: `tests/shared-invoice-drivers.test.cjs`, `tests/audit-logistics-costs.test.cjs`, `scripts/test-fleet-ui.cjs --invoices-only`, and this handoff.
+
 Regression coverage: full-month atomic save, one audit event, surgical undo,
 validation failure without partial writes, closed months, month/driver isolation,
 all statuses and missing amounts, recovery/conflicting drafts, net pay split and

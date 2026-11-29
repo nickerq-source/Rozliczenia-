@@ -7,8 +7,8 @@ import type {
 } from "./types";
 import { applyInvoiceCorrection, isAdditionalInvoiceRow, orderKey, settleInvoiceRows } from "./invoice-settlement";
 
-const ARTUR = { plate: "KK2063A", kierowca: "Artur" } as const;
-const ZENIA = { plate: "KK9848Y", kierowca: "Żenia" } as const;
+import { ARTUR, ARTUR_OLD, NEW_ROSTER_MONTH, RAFAL, ZENIA } from "./logistyk-auta";
+import { ARTUR_INVOICE_NAME, fleetDriverKey, FLEET_DRIVERS } from "./driver-identity";
 type AutomaticDriver = { plate: string; kierowca: string };
 
 function normalize(value: string | undefined | null): string {
@@ -20,22 +20,22 @@ function normalize(value: string | undefined | null): string {
     .toUpperCase();
 }
 
-function resolveAuto(row: PDFImportDiagnosticRow): AutomaticDriver | null {
+function resolveAuto(row: PDFImportDiagnosticRow, month: number): AutomaticDriver | null {
+  const artur = month >= NEW_ROSTER_MONTH ? ARTUR : ARTUR_OLD;
+  const name = fleetDriverKey(row.driverName);
+  if (name === FLEET_DRIVERS[0]) return ZENIA;
+  if (name === FLEET_DRIVERS[1]) return month >= NEW_ROSTER_MONTH ? RAFAL : null;
+  if (name === ARTUR_INVOICE_NAME) return artur;
+  if (row.source) return null;
   const driver = normalize(row.driverName);
   const route = normalize(row.route);
 
-  if (row.source) {
-    if (driver === "YEVHENII PITIANIN") return ZENIA;
-    if (driver === "ARTUR SZADY") return ARTUR;
-    return null;
-  }
-
   if (driver.includes("YEVHENII") && driver.includes("PITIANIN")) return ZENIA;
-  if (driver.includes("ARTUR") && driver.includes("SZADY")) return ARTUR;
+  if (driver.includes("ARTUR") && driver.includes("SZADY")) return artur;
 
   // Parser starszych PDF-ów potrafił przesunąć fragment trasy do nazwiska,
   // np. "SZADY KRAKÓW" przy trasie "KRAKÓW ARTUR".
-  if (driver.startsWith("SZADY ") && /(^| )ARTUR($| )/.test(route)) return ARTUR;
+  if (driver.startsWith("SZADY ") && /(^| )ARTUR($| )/.test(route)) return artur;
 
   return null;
 }
@@ -138,10 +138,11 @@ function registerOrder(
   }
 }
 
-/** Buduje zlecenia z faktur wspólnych Artura/Żeni oraz osobnych faktur Damiana. */
+/** Shared sales and Artur's logistics-only rows; Damian has dedicated invoices. */
 export function extractAutomaticLogisticsOrderResult(
   invoices: FakturaWeek[],
-  dedicatedInvoices: FakturaZlecenLog[] = []
+  dedicatedInvoices: FakturaZlecenLog[] = [],
+  settlementMonth?: number
 ): AutomaticLogisticsOrdersResult {
   const includedById = new Map<string, ZlecenieLog>();
   const excludedById = new Map<string, ZlecenieLog>();
@@ -150,17 +151,20 @@ export function extractAutomaticLogisticsOrderResult(
     const pdf = invoice.pdfImport;
     if (!pdf) continue;
     const overrides = pdf.recordOverrides ?? [];
-    // Only Żenia's booked sales enter the company's profit base. Artur still
-    // earns order commission from the shared document, independently of that sale.
+    // The saved list is authoritative, including an explicitly empty list.
     const booked = pdf.pozycjeUwzglednione ?? (pdf.sourceRows && pdf.filters
       ? settleInvoiceRows(pdf.sourceRows, pdf.filters, overrides).includedRows : []);
-    const bookedZenia = new Map(booked.filter(r => resolveAuto(r) === ZENIA && isAdditionalInvoiceRow(r))
+    const bookedOrders = new Map(booked.filter(isAdditionalInvoiceRow)
       .map(r => [orderKey(r.orderNumber), r]));
-    for (const original of (pdf.sourceRows?.length ? pdf.sourceRows : booked)) {
+    const fallbackRows = settlementMonth !== undefined && settlementMonth >= NEW_ROSTER_MONTH
+      ? [...booked, ...(pdf.pozycjeOdrzucone ?? [])] : booked;
+    for (const original of (pdf.sourceRows?.length ? pdf.sourceRows : fallbackRows)) {
       const corrected = applyInvoiceCorrection(original, overrides);
-      const auto = resolveAuto(corrected);
+      const month = settlementMonth ?? Number(corrected.date?.slice(5, 7));
+      const auto = resolveAuto(corrected, month);
       const key = orderKey(corrected.orderNumber);
-      const sale = auto === ZENIA ? bookedZenia.get(key) : undefined;
+      const isCompanyDriver = auto === ZENIA || auto === RAFAL;
+      const sale = isCompanyDriver ? bookedOrders.get(key) : undefined;
       const row = sale ?? corrected;
       const override = overrides.find(item => orderKey(item.transportOrderId) === key);
       const date = row.date ?? "";
@@ -168,7 +172,7 @@ export function extractAutomaticLogisticsOrderResult(
       if (!isOrderRow(row) || !date || !Number.isFinite(amount) || amount <= 0 || !auto) continue;
       if (!inSelectedRange(pdf, date)) continue;
       const typeMismatch = row.source && pdf.filters?.vehicleType && row.vehicleType !== pdf.filters.vehicleType;
-      if (auto === ZENIA && (!sale || !(pdf.netto > 0)) && !typeMismatch && !row.needsReview && override?.includeInSettlement !== false) continue;
+      if (isCompanyDriver && (!sale || !(pdf.netto > 0)) && !typeMismatch && !row.needsReview && override?.includeInSettlement !== false) continue;
 
       registerOrder(
         includedById,
@@ -222,7 +226,7 @@ export function extractAutomaticLogisticsOrders(
 }
 
 function duplicateKey(order: ZlecenieLog): string {
-  return `${order.plate}|${order.data}|${Math.round(Number(order.wartoscNetto) * 100)}`;
+  return `${normalize(order.kierowca)}|${order.plate}|${order.data}|${Math.round(Number(order.wartoscNetto) * 100)}`;
 }
 
 /**

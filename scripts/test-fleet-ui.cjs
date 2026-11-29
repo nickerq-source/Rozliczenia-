@@ -58,6 +58,31 @@ webpackRuntime.init();
       const layout = async () => assert.deepEqual(await page.evaluate(() => Array.from(document.querySelectorAll(".admin-preview *")).filter(el => {
         const r = el.getBoundingClientRect(); return r.width > 0 && (r.right > innerWidth + 1 || r.left < -1);
       }).map(el => el.tagName + ":" + el.textContent.slice(0, 40))), [], `overflow ${width}`);
+      async function verifyInvoice() {
+        const before = structuredClone(state.miesiace[11].rafal?.days);
+        await page.goto(base + "&sekcja=faktury");
+        await page.getByRole("heading", { name: "Wspólne faktury · Żenia i Rafał", exact: true }).waitFor();
+        await page.locator('input[type="file"]').setInputFiles({ name: "synthetic.pdf", mimeType: "application/pdf", buffer: Buffer.from("synthetic mocked upload") });
+        await page.getByRole("dialog").waitFor();
+        const rafalGroup = page.getByRole("dialog").locator("details").filter({ has: page.getByText("Rafał Gustab · 200,22 zł netto", { exact: true }) });
+        await rafalGroup.locator("summary").first().click();
+        await rafalGroup.getByText("10002/11/26CLKR2/D", { exact: true }).waitFor();
+        await layout(); await page.screenshot({ path: path.join(out, `${width}-invoice.png`), animations: "disabled" });
+        await page.getByRole("button", { name: "Zapisz fakturę", exact: true }).click();
+        await page.getByRole("dialog").waitFor({ state: "detached" });
+        assert.equal(state.miesiace[11].faktury.at(-1).pdfImport.netto, 300.33);
+        await page.goto(base + "&sekcja=kierowcy&kierowca=rafal&widok=faktury");
+        await page.getByText("200,22 zł", { exact: true }).waitFor(); await layout();
+        await page.goto(base + "&sekcja=kierowcy&kierowca=zenia&widok=faktury");
+        await page.getByText("100,11 zł", { exact: true }).waitFor(); await layout();
+        assert.deepEqual(state.miesiace[11].rafal?.days, before);
+      }
+      if (process.argv.includes("--invoices-only")) {
+        await verifyInvoice();
+        assert.deepEqual(errors, []);
+        await page.close();
+        continue;
+      }
       await page.goto(base + "&sekcja=kierowcy&kierowca=rafal&widok=umowa");
       await row("Zarobione z dni i kursów").getByText("0,00 zł", { exact: true }).waitFor();
       await row("Podatek dochodowy pracownika").getByText("168,00 zł", { exact: true }).waitFor();
@@ -84,20 +109,7 @@ webpackRuntime.init();
       assert.equal(state.miesiace[11].rafal.days.length, 0);
       await page.getByRole("button", { name: "Zapisz dzień", exact: true }).click();
       await dayRow().getByText("270,00 zł", { exact: true }).waitFor();
-      await page.goto(base + "&sekcja=faktury");
-      await page.getByRole("heading", { name: "Wspólne faktury · Żenia i Rafał", exact: true }).waitFor();
-      await page.locator('input[type="file"]').setInputFiles({ name: "synthetic.pdf", mimeType: "application/pdf", buffer: Buffer.from("synthetic mocked upload") });
-      await page.getByRole("dialog").waitFor();
-      await page.getByRole("dialog").getByText("RAFAL GUSTAB · netto", { exact: true }).waitFor();
-      await layout(); await page.screenshot({ path: path.join(out, `${width}-invoice.png`), animations: "disabled" });
-      await page.getByRole("button", { name: "Zapisz fakturę", exact: true }).click();
-      await page.getByRole("dialog").waitFor({ state: "detached" });
-      assert.equal(state.miesiace[11].faktury.at(-1).pdfImport.netto, 300.33);
-      assert.equal(state.miesiace[11].rafal.days[0].courses, 3);
-      await page.goto(base + "&sekcja=kierowcy&kierowca=rafal&widok=faktury");
-      await page.getByText("200,22 zł", { exact: true }).waitFor(); await layout();
-      await page.goto(base + "&sekcja=kierowcy&kierowca=zenia&widok=faktury");
-      await page.getByText("100,11 zł", { exact: true }).waitFor(); await layout();
+      await verifyInvoice();
       await page.goto(base + "&sekcja=kierowcy&kierowca=rafal&widok=umowa");
       await page.getByRole("heading", { name: "Najniższa krajowa · 2026", exact: true }).waitFor();
       assert.equal(await page.locator('input[name="gross"]').count(), 0);
@@ -176,6 +188,7 @@ webpackRuntime.init();
       assert.deepEqual(errors, []);
       await page.close();
     }
-    console.log("PASS: 320/390/1280px; persist/reload, undo, save failure, conflict, invoice split, automatic minimum payroll, PIT-2, manual fallback, full payout and company cash; no overflow/runtime errors.");
+    if (process.argv.includes("--invoices-only")) console.log("PASS: invoice split, save and driver profiles at 320/390/1280px.");
+    else console.log("PASS: 320/390/1280px; persist/reload, undo, save failure, conflict, invoice split, automatic minimum payroll, PIT-2, manual fallback, full payout and company cash; no overflow/runtime errors.");
   } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

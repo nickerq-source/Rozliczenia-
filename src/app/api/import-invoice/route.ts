@@ -4,7 +4,7 @@ import { parseInvoiceTable } from "@/lib/invoice-table";
 import { invoiceDate } from "@/lib/invoice-settlement";
 import { KIEROWCA, TYP_TRANSPORTU, VAT } from "@/lib/config";
 import { getSessionProfile } from "@/lib/supabase-server";
-import { FLEET_DRIVERS } from "@/lib/driver-identity";
+import { sharedInvoiceDrivers } from "@/lib/driver-identity";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -29,8 +29,8 @@ export async function POST(req: NextRequest) {
   }
   try {
     const pages = await extractInvoicePages(new Uint8Array(await file.arrayBuffer()));
-    const driverNames = formData.get("mode") === "fleet" ? [...FLEET_DRIVERS] : undefined;
-    const { invoiceNumber, ...filtered } = parseInvoiceTable(pages, { driverName, driverNames, vehicleType, dateFrom, dateTo }, VAT);
+    const drivers = formData.get("mode") === "fleet" ? sharedInvoiceDrivers() : { driverName };
+    const { invoiceNumber, ...filtered } = parseInvoiceTable(pages, { ...drivers, vehicleType, dateFrom, dateTo }, VAT);
     if (process.env.NODE_ENV === "development") {
       console.table([
         ...filtered.includedRows.map(row => ({ ...row, decision: "uwzględniona" })),

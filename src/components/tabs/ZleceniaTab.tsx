@@ -4,7 +4,7 @@
 
 import { useMemo, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
-import { LOGISTYK_AUTA } from "@/lib/types";
+import { logisticsCars, orderForPeriod } from "@/lib/logistyk-auta";
 import type {
   DaneMiesiaca,
   FakturaZlecenLog,
@@ -61,13 +61,14 @@ export function ZleceniaTab({
   userName: string;
 }) {
   const [fData, setFData] = useState(todayInMonth(miesiac));
-  const [fPlate, setFPlate] = useState(LOGISTYK_AUTA[0].plate);
+  const cars = logisticsCars(miesiac);
+  const [fPlate, setFPlate] = useState(cars[0].plate);
   const [fNetto, setFNetto] = useState<number>(0);
   const [fOpis, setFOpis] = useState("");
   const [sekcja, setSekcja] = useState<SekcjaZlecen>("rozliczenie");
 
   const dane = data.miesiace?.[miesiac];
-  const reczne = dane?.zleceniaLog ?? [];
+  const reczne = (dane?.zleceniaLog ?? []).map(z => orderForPeriod(z, miesiac));
   const fakturyZlecenLog = dane?.fakturyZlecenLog ?? [];
   const ustawieniaLogistyka = useMemo(
     () => getLogistykUstawienia(dane?.logistykUstawienia),
@@ -86,7 +87,8 @@ export function ZleceniaTab({
 
   function dodaj() {
     if (fNetto <= 0) return;
-    const auto = LOGISTYK_AUTA.find((a) => a.plate === fPlate) ?? LOGISTYK_AUTA[0];
+    const auto = cars.find((a) => a.plate === fPlate);
+    if (!auto) return;
     const wpis = {
       id: uuidv4(),
       data: fData,
@@ -260,8 +262,7 @@ export function ZleceniaTab({
           <div className="min-w-0 flex-1">
             <CardTitle className="mb-1">Rozliczenie logistyka — {POLSKIE_MIESIACE[miesiac]} 2026</CardTitle>
             <p className="text-[11px] text-dim">
-              Składniki wynagrodzenia są liczone według ustawień tego miesiąca. Zlecenia Artura i Żeni
-              są pobierane z faktur wspólnych, a Damiana z jego osobnych faktur. Szacunkowo — potwierdza księgowa.
+              Zlecenia ze wspólnych faktur są przypisane według nazwiska kierowcy. Damian ma osobne faktury.
             </p>
           </div>
         </div>
@@ -279,7 +280,7 @@ export function ZleceniaTab({
           />
           <LogistykProwizja5Breakdown rozliczenie={rozliczenie} />
           <Wiersz
-            label={`Za auta (${LOGISTYK_AUTA.length} × ${formatZl(rozliczenie.ustawienia.bonusZaAuto)})${rozliczenie.ustawienia.liczBonusZaAuta ? "" : " — wyłączone"}`}
+            label={`Za auta (${cars.length} × ${formatZl(rozliczenie.ustawienia.bonusZaAuto)})${rozliczenie.ustawienia.liczBonusZaAuta ? "" : " — wyłączone"}`}
             value={rozliczenie.autaBonus}
           />
           <div className="flex items-center justify-between border-t border-line pt-2 text-base font-extrabold">
@@ -322,7 +323,7 @@ export function ZleceniaTab({
           </CardTitle>
         </div>
         <p className="mb-2 text-[11px] text-dim">
-          Zlecenia Artura, Żeni i Damiana są pobierane z pozycji PDF. Rozwiń pozycję, aby zobaczyć pełny opis.
+          Zlecenia z faktur według kierowcy, z kwotą netto i opisem z PDF.
         </p>
         {rozliczenie.zleceniaAutomatyczne.length === 0 ? (
           <p className="rounded-xl border border-line bg-surface2/60 px-3 py-6 text-center text-sm text-dim">
@@ -391,7 +392,7 @@ export function ZleceniaTab({
           <label className="text-[11px] font-semibold text-dim">
             Auto / kierowca
             <select value={fPlate} onChange={(e) => setFPlate(e.target.value)} className={inputCls}>
-              {LOGISTYK_AUTA.map((a) => (
+              {cars.map((a) => (
                 <option key={a.plate} value={a.plate}>{a.kierowca} — {a.plate}</option>
               ))}
             </select>

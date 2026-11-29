@@ -8,6 +8,8 @@ import { PREVIEW_DRIVERS, preparePreviewSnapshot, previewMonth, previewSearch, r
 import { formatZl, czyTankowanieWliczane } from "@/lib/business-logic";
 import { MIESIACE_ZAKRESU, POLSKIE_MIESIACE, getDefaultMonth } from "@/lib/dates";
 import { calculateInvoiceAmounts } from "@/lib/invoice-amounts";
+import { invoiceDriverGroups, savedInvoicePreview } from "@/lib/invoice-import";
+import { invoiceDriverLabel } from "@/lib/driver-identity";
 import { kategoriaLabel, podatkiRoku, rozbijWpis } from "@/lib/tax";
 import { obliczLogistyka, LOGISTYK_START_MONTH, logisticsCurrentMonth } from "@/lib/logistyk";
 import { podsumujSaldo, tekstSalda, zbierzPozycjeMiesiaca } from "@/lib/rozliczenie-5050";
@@ -91,6 +93,7 @@ export function AdminPreview({ source, updatedAt, live }: { source: WorkspaceDat
   const available = source.miesiace?.[month] != null;
   const invoices = dane.faktury.filter(f => f.pdfImport || f.kwota > 0 || (f.premiowanaKwotaNetto ?? 0) > 0 || f.opisPremiowanej);
   const activeInvoice = invoices.find(f => f.id === location.invoice);
+  const driverGroups = activeInvoice?.pdfImport ? invoiceDriverGroups(savedInvoicePreview(activeInvoice.pdfImport)) : [];
   const legacyUrl = (tab: string) => `/admin?miesiac=${month}&zakladka=${tab}`;
   const go = (target: PreviewSection, title: string, subtitle?: string, patch?: Partial<PreviewLocation>) =>
     <button className="pv-list-row" onClick={() => navigate({ section: target, invoice: null, ...patch })}>
@@ -162,8 +165,13 @@ export function AdminPreview({ source, updatedAt, live }: { source: WorkspaceDat
             <Row label="Status faktury">{activeInvoice.status?.replaceAll("_", " ") ?? "do wystawienia"}</Row>
             <p>{activeInvoice.opisPremiowanej || activeInvoice.pdfImport?.komentarz}</p>
             {activeInvoice.pdfImport && <>
-              <p className="pv-notice">Zapisany import: {activeInvoice.pdfImport.filters?.driverName || "kierowca nieoznaczony"}. Podgląd nie przelicza ani nie przypisuje ponownie pozycji.</p>
-              <PdfRows title="Uwzględnione" rows={activeInvoice.pdfImport.pozycjeUwzglednione ?? []} />
+              {driverGroups.length ? driverGroups.map(g => <div key={g.driverName}>
+                <PdfRows title={`${invoiceDriverLabel(g.driverName)} · ${formatZl(g.net)} netto`} rows={g.rows} />
+                {g.additions.map(a => <Row key={a.id} label={a.description || "Dodatek do faktury"}>{formatZl(a.netto)} netto</Row>)}
+              </div>) : <>
+                <p className="pv-notice">Zapisany import: {activeInvoice.pdfImport.filters?.driverName || "kierowca nieoznaczony"}.</p>
+                <PdfRows title="Uwzględnione" rows={activeInvoice.pdfImport.pozycjeUwzglednione ?? []} />
+              </>}
               <PdfRows title="Odrzucone" rows={activeInvoice.pdfImport.pozycjeOdrzucone ?? []} />
               <PdfRows title="Do sprawdzenia" rows={activeInvoice.pdfImport.reviewRows ?? []} />
             </>}

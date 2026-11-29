@@ -8,10 +8,10 @@ import { formatZl } from "@/lib/business-logic";
 import { cn } from "@/lib/utils";
 import { useAppBackLayer } from "@/lib/mobile-navigation";
 import type { PDFManualAddition, PDFManualAdditionType, PDFRecordOverride, PDFImportDiagnosticRow } from "@/lib/types";
-import { invoiceReviewError, recalculateInvoiceImport as calculateFilteredResult, type InvoicePreview } from "@/lib/invoice-import";
+import { invoiceDriverGroups, invoiceReviewError, recalculateInvoiceImport as calculateFilteredResult, type InvoicePreview } from "@/lib/invoice-import";
 import { grossMoney, invoiceDate, isAdditionalInvoiceRow, orderKey, sumMoney } from "@/lib/invoice-settlement";
 import { InvoiceRowCorrection, type InvoiceCorrection } from "./InvoiceRowCorrection";
-import { matchesInvoiceDriver } from "@/lib/driver-identity";
+import { invoiceDriverLabel, matchesInvoiceDriver } from "@/lib/driver-identity";
 
 type RecordOverride = PDFRecordOverride;
 type ImportDiagnosticRow = PDFImportDiagnosticRow;
@@ -91,12 +91,13 @@ function defaultRangeForRows(
   rows: ImportDiagnosticRow[],
   driverName: string,
   vehicleType: string,
-  driverNames?: string[]
+  driverNames?: string[],
+  sharedFleet = false
 ): { from: string; to: string } {
   const dates = rows
     .filter(
       (row) =>
-        matchesInvoiceDriver(row.driverName, { driverName, driverNames }) &&
+        (sharedFleet || matchesInvoiceDriver(row.driverName, { driverName, driverNames })) &&
         normalizeText(row.vehicleType) === normalizeText(vehicleType) &&
         !!row.date
     )
@@ -231,7 +232,7 @@ export function ImportModal({
   const driverName = filtered?.filters?.driverName || KIEROWCA;
   const vehicleType = filtered?.filters?.vehicleType || TYP_TRANSPORTU;
   const sourceRows = filtered ? sourceRowsOf(filtered) : [];
-  const fullRange = filtered ? defaultRangeForRows(sourceRows, driverName, vehicleType, filtered.filters?.driverNames) : { from: "", to: "" };
+  const fullRange = filtered ? defaultRangeForRows(sourceRows, driverName, vehicleType, filtered.filters?.driverNames, filtered.filters?.driverPolicy === "shared-fleet") : { from: "", to: "" };
 
   const [showRejected, setShowRejected] = useState(false);
   const [showAdditionForm, setShowAdditionForm] = useState(false);
@@ -262,7 +263,8 @@ export function ImportModal({
       nextSource,
       filtered.filters?.driverName || KIEROWCA,
       filtered.filters?.vehicleType || TYP_TRANSPORTU,
-      filtered.filters?.driverNames
+      filtered.filters?.driverNames,
+      filtered.filters?.driverPolicy === "shared-fleet"
     );
     setDateFrom(filtered.filters?.dateFrom ?? filtered.invoiceImportDateFrom ?? filtered.zakresOd ?? nextRange.from);
     setDateTo(filtered.filters?.dateTo ?? filtered.invoiceImportDateTo ?? filtered.zakresDo ?? nextRange.to);
@@ -291,6 +293,7 @@ export function ImportModal({
 
   const noMatch = filtered === null;
   const includedRows = currentFiltered?.includedRows ?? [];
+  const groups = currentFiltered ? invoiceDriverGroups(currentFiltered) : [];
   const rejectedRows = currentFiltered?.rejectedRows ?? [];
   const reviewRows = currentFiltered?.reviewRows ?? [];
   const documentCheck = currentFiltered?.documentCheck;
@@ -451,7 +454,6 @@ export function ImportModal({
                 <p className="text-xs font-bold uppercase tracking-wide text-amber-400">Dane faktury</p>
                 <div className="text-xs text-zinc-500 space-y-0.5">
                   <p>Kierowcy: <span className="text-zinc-300">{filtered?.filters?.driverNames?.join(", ") || driverName}</span></p>
-                  {currentFiltered?.filters?.driverNames?.map(name => <Row key={name} label={`${name} · netto`} value={formatZl(sumMoney([...(currentFiltered.includedRows ?? []).filter(row => matchesInvoiceDriver(row.driverName, { driverName: name })).map(row => row.cost), ...(currentFiltered.dodatkiReczne ?? []).filter(a => a.addToInvoice && matchesInvoiceDriver(a.driverName, { driverName: name })).map(a => a.netto)]))} />)}
                   <p>Typ transportu: <span className="text-zinc-300">{vehicleType}</span></p>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -627,11 +629,14 @@ export function ImportModal({
                     </div>
                     <label className="text-xs text-zinc-500 space-y-1 block">
                       Kierowca
-                      <input
+                      {groups.length ? <select className="w-full rounded-lg border border-line bg-input px-2 py-2 text-sm text-white"
+                        value={additionDraft.driverName} onChange={e => setAdditionDraft(prev => ({ ...prev, driverName: e.target.value }))}>
+                        {groups.map(g => <option key={g.driverName} value={g.driverName}>{invoiceDriverLabel(g.driverName)}</option>)}
+                      </select> : <input
                         value={additionDraft.driverName}
                         onChange={(e) => setAdditionDraft((prev) => ({ ...prev, driverName: e.target.value }))}
                         className="w-full rounded-lg border border-line bg-input px-2 py-2 text-sm text-white"
-                      />
+                      />}
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       <label className="text-xs text-zinc-500 space-y-1">
@@ -718,7 +723,18 @@ export function ImportModal({
                   Pozycje uwzględnione ({includedRows.length})
                 </p>
                 <div className="space-y-2">
-                  {includedRows.length > 0 ? (
+                  {groups.length ? groups.map(g => (
+                    <details key={g.driverName} className="rounded-lg border border-line bg-surface2 p-3">
+                      <summary className="cursor-pointer text-sm font-bold">
+                        {invoiceDriverLabel(g.driverName)} · {formatZl(g.net)} netto
+                      </summary>
+                      <div className="mt-2 space-y-2">
+                        <p className="text-xs text-dim">Kółka: {g.rows.filter(r => !isAdditionalInvoiceRow(r)).length} · Zlecenia: {g.rows.filter(isAdditionalInvoiceRow).length}</p>
+                        {g.rows.map(row => <DiagnosticCard key={row.orderNumber} row={row} onExclude={excludeRow} onCorrect={correctRow} />)}
+                        {g.additions.map(a => <Row key={a.id} label={a.description || additionTypeLabel(a.type)} value={formatZl(a.netto)} />)}
+                      </div>
+                    </details>
+                  )) : includedRows.length > 0 ? (
                     includedRows.map((row) => (
                       <DiagnosticCard
                         key={`in-${row.orderNumber}-${row.date}`}

@@ -1,5 +1,5 @@
 import type { PDFDocumentCheck, PDFImportDiagnosticRow, PDFImportFilter, PDFRecordOverride } from "./types";
-import { matchesInvoiceDriver } from "./driver-identity";
+import { ARTUR_INVOICE_NAME, fleetDriverKey, matchesInvoiceDriver, sharedInvoiceDrivers } from "./driver-identity";
 
 export const INVOICE_PARSER_VERSION = "zabka-columns-v2";
 
@@ -92,13 +92,18 @@ export function settleInvoiceRows(sourceRows: PDFImportDiagnosticRow[], filters:
     if (!Number.isFinite(row.cost) || row.cost < 0) problems.push("nieprawidłowa kwota");
     if (!Number.isFinite(row.km) || row.km < 0) problems.push("nieprawidłowe km");
     if (duplicateKeys.has(orderKey(row.orderNumber))) problems.push("powtórzony numer zlecenia w PDF");
+    const shared = filters.driverPolicy === "shared-fleet";
+    const artur = fleetDriverKey(row.driverName) === ARTUR_INVOICE_NAME;
+    if (shared && !artur && !matchesInvoiceDriver(row.driverName, sharedInvoiceDrivers())) {
+      problems.push("Nieznany kierowca. Sprawdź nazwisko w PDF i popraw przypisanie lub wyklucz pozycję.");
+    }
     if (override && !override.includeInSettlement) {
       rejectedRows.push({ ...row, reason: override.exclusionReason || "ręcznie wykluczono" });
     } else if (problems.length) {
       reviewRows.push({ ...row, needsReview: true, reason: [...new Set(problems)].join(", ") });
     } else {
       const reasons: string[] = [];
-      if (!matchesInvoiceDriver(row.driverName, filters)) reasons.push("inny kierowca");
+      if (shared ? artur : !matchesInvoiceDriver(row.driverName, filters)) reasons.push(shared ? "Artur Szady: poza przychodem ze wspólnej faktury" : "inny kierowca");
       if (invoiceText(row.vehicleType) !== invoiceText(filters.vehicleType)) reasons.push("inny typ transportu");
       if (row.date && ((filters.dateFrom && row.date < filters.dateFrom) || (filters.dateTo && row.date > filters.dateTo))) reasons.push("poza wybranym zakresem dat");
       const diagnostic = { ...row, isAdditional: isAdditionalInvoiceRow(row), reason: reasons.length ? reasons.join(", ") : `zgodny kierowca, typ i data; /${isAdditionalInvoiceRow(row) ? "I" : "D"}${override?.correction ? "; korekta administratora" : ""}` };

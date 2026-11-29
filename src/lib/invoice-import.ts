@@ -1,6 +1,7 @@
 import type { FakturaWeek, MiesiącId, PDFImportAudit, PDFImportData, PDFImportDiagnosticRow, PDFImportFilter, PDFManualAddition, PDFRecordOverride, WorkspaceData } from "./types";
 import { KIEROWCA, TYP_TRANSPORTU, VAT } from "./config";
 import { ROK } from "./dates";
+import { matchesInvoiceDriver, sharedInvoiceDrivers } from "./driver-identity";
 import { applyInvoiceCorrection, checkInvoiceDocument, invoiceDate, orderKey, settleInvoiceRows, sumMoney } from "./invoice-settlement";
 
 export interface InvoicePreview extends PDFImportAudit {
@@ -22,6 +23,15 @@ export function invoiceSourceRows(base: InvoicePreview): PDFImportDiagnosticRow[
   return base.sourceRows?.length ? base.sourceRows : [...(base.includedRows ?? []), ...(base.rejectedRows ?? []), ...(base.reviewRows ?? [])];
 }
 
+export function invoiceDriverGroups(preview: InvoicePreview) {
+  return (preview.filters?.driverNames ?? []).map(driverName => {
+    const belongs = (name: string) => matchesInvoiceDriver(name, { driverName });
+    const rows = (preview.includedRows ?? []).filter(row => belongs(row.driverName));
+    const additions = (preview.dodatkiReczne ?? []).filter(a => a.addToInvoice && belongs(a.driverName));
+    return { driverName, rows, additions, net: sumMoney([...rows.map(row => row.cost), ...additions.map(a => a.netto)]) };
+  });
+}
+
 export function recalculateInvoiceImport(base: InvoicePreview, params: {
   dateFrom: string | null; dateTo: string | null; overrides: PDFRecordOverride[];
   manualDateRangeSelected: boolean; comment: string; additions: PDFManualAddition[];
@@ -29,7 +39,7 @@ export function recalculateInvoiceImport(base: InvoicePreview, params: {
   const sourceRows = invoiceSourceRows(base);
   if (!sourceRows.length) return base;
   const result = settleInvoiceRows(sourceRows, {
-    driverName: base.filters?.driverName || KIEROWCA, driverNames: base.filters?.driverNames, vehicleType: base.filters?.vehicleType || TYP_TRANSPORTU,
+    driverName: base.filters?.driverName || KIEROWCA, driverNames: base.filters?.driverNames, driverPolicy: base.filters?.driverPolicy, vehicleType: base.filters?.vehicleType || TYP_TRANSPORTU,
     dateFrom: params.dateFrom, dateTo: params.dateTo, settlementVehicleMode: "none", settlementVehiclePlate: null,
   }, params.overrides, base.vatRate ?? VAT);
   const additions = params.additions.filter(addition => addition.addToInvoice);
@@ -81,6 +91,9 @@ export function findWorkspaceInvoiceConflict(months: WorkspaceData["miesiace"], 
 }
 
 export function invoiceReviewError(preview: InvoicePreview): string | null {
+  if (preview.filters?.driverPolicy === "shared-fleet" && preview.dodatkiReczne?.some(a => a.addToInvoice && !matchesInvoiceDriver(a.driverName, sharedInvoiceDrivers()))) {
+    return "Każdy doliczony dodatek musi być przypisany do Żeni lub Rafała.";
+  }
   if (preview.reviewRows?.length) return "Najpierw popraw lub wyklucz pozycje wymagające sprawdzenia.";
   if (!preview.includedRows?.length && !preview.dodatkiReczne?.some(a => a.addToInvoice)) return "Brak zaakceptowanych pozycji faktury.";
   return null;

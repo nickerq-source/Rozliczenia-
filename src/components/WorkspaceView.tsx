@@ -412,7 +412,7 @@ function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
                     <ZarobekTab
                       key={aktywnyMiesiac}
                       months={data.miesiace}
-                      sharedDrivers={useMenu}
+                      sharedDrivers={isAdmin}
                       miesiac={aktywnyMiesiac}
                       dane={daneMiesiaca}
                       onUpdate={handleUpdateMiesiac}
@@ -439,6 +439,7 @@ function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
                   )}
                   {aktywnaZakladka === "zlecenia" && isAdmin && (
                     <ZleceniaTab
+                      key={aktywnyMiesiac}
                       miesiac={aktywnyMiesiac}
                       data={data}
                       onUpdate={handleUpdateMiesiac}

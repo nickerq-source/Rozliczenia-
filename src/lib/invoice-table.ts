@@ -84,8 +84,9 @@ export function parseInvoiceTable(pages: InvoicePDFPage[], options: Partial<PDFI
   if (invoiceNumbers.length > 1) warnings.push("PDF zawiera więcej niż jeden numer faktury");
   const driverName = options.driverName ?? KIEROWCA;
   const vehicleType = options.vehicleType ?? TYP_TRANSPORTU;
-  const dates = sourceRows.filter(row => matchesInvoiceDriver(row.driverName, { driverName, driverNames: options.driverNames }) && row.vehicleType === vehicleType).flatMap(row => row.date ? [row.date] : []).sort();
-  const filters: PDFImportFilter = { driverName, driverNames: options.driverNames, vehicleType,
+  const dates = sourceRows.filter(row => row.vehicleType === vehicleType && (options.driverPolicy === "shared-fleet"
+    || matchesInvoiceDriver(row.driverName, { driverName, driverNames: options.driverNames }))).flatMap(row => row.date ? [row.date] : []).sort();
+  const filters: PDFImportFilter = { driverName, driverNames: options.driverNames, driverPolicy: options.driverPolicy, vehicleType,
     dateFrom: invoiceDate(options.dateFrom) ?? dates[0] ?? null,
     dateTo: invoiceDate(options.dateTo) ?? dates.at(-1) ?? null };
   return { invoiceNumber: invoiceNumbers.length === 1 ? invoiceNumbers[0] : null,

@@ -4,12 +4,12 @@
 import {
   WorkspaceData,
   MiesiącId,
-  LOGISTYK_AUTA,
   ZlecenieLog,
   LogistykUstawienia,
 } from "./types";
 import { podatkiMiesiaca } from "./tax";
 import { fleetDriverKey } from "./driver-identity";
+import { logisticsCars, orderForPeriod, ZENIA } from "./logistyk-auta";
 import { MIESIACE_ZAKRESU, ROK } from "./dates";
 import { parseNum } from "./business-logic";
 import { calculateLogisticsProfitShare } from "./logistyk-calculation";
@@ -25,7 +25,7 @@ export const LOGISTYK_PROWIZJA_ZLECENIA = DOMYSLNE_USTAWIENIA_LOGISTYKA.prowizja
 export const LOGISTYK_PROWIZJA_ZYSK = DOMYSLNE_USTAWIENIA_LOGISTYKA.prowizjaNaCzystoProcent / 100;
 export const LOGISTYK_BONUS_ZA_AUTO = DOMYSLNE_USTAWIENIA_LOGISTYKA.bonusZaAuto;
 // Tablica auta „Żeni" — jej zlecenia dokleja się automatycznie z faktur.
-const AUTO_ZENI = "KK9848Y";
+const AUTO_ZENI = ZENIA.plate;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -106,11 +106,11 @@ export function logisticsStatement(data: WorkspaceData, biezacy = logisticsCurre
 export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): RozliczenieLogistyka {
   const dane = data.miesiace?.[miesiac];
   const ustawienia = getLogistykUstawienia(dane?.logistykUstawienia);
-  const reczne = (dane?.zleceniaLog ?? []).filter((z) => parseNum(z.wartoscNetto) > 0);
+  const reczne = (dane?.zleceniaLog ?? []).filter((z) => parseNum(z.wartoscNetto) > 0).map(z => orderForPeriod(z, miesiac));
   const fakturyDamiana = ustawienia.liczFakturyDamiana ? (dane?.fakturyZlecenLog ?? []) : [];
   const automaticResult = extractAutomaticLogisticsOrderResult(
     dane?.faktury ?? [],
-    fakturyDamiana
+    fakturyDamiana, miesiac
   );
   const automatyczne = automaticResult.included;
   const wykluczoneDodatkiAutomatyczne = automaticResult.excluded;
@@ -164,7 +164,7 @@ export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): Rozli
 
   const bonusZaAuto = ustawienia.liczBonusZaAuta ? ustawienia.bonusZaAuto : 0;
 
-  const perAuto: LogistykAutoRozliczenie[] = LOGISTYK_AUTA.map((auto) => {
+  const perAuto: LogistykAutoRozliczenie[] = logisticsCars(miesiac).map((auto) => {
     const reczneAuta = reczneDoRozliczenia.filter((order) => order.plate === auto.plate);
     const automatyczneAuta = automatyczne.filter((order) => order.plate === auto.plate);
     let netto = r2(

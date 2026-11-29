@@ -13,6 +13,7 @@ export type PDFCarUsageType =
 export interface PDFImportFilter {
   driverName: string;
   driverNames?: string[];
+  driverPolicy?: "shared-fleet";
   vehicleType: string;
   dateFrom: string | null;
   dateTo: string | null;
@@ -435,11 +436,6 @@ export interface LogistykAuto {
   kierowca: string;
 }
 
-export const LOGISTYK_AUTA: LogistykAuto[] = [
-  { plate: "KK8108N", kierowca: "Damian" },
-  { plate: "KK2063A", kierowca: "Artur" },
-  { plate: "KK9848Y", kierowca: "Żenia" },
-];
 
 /** Pojedyncze zlecenie wpisane ręcznie przez admina (widoczne dla logistyka). */
 export interface ZlecenieLog {

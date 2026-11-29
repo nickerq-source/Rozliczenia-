@@ -1,6 +1,6 @@
 import type { FakturaWeek, MiesiącId, WorkspaceData } from "./types";
 import type { FleetDay, FleetHistoryEntry, RafalPayroll, RafalPayrollSettings } from "./fleet";
-import { FLEET_DRIVERS, matchesInvoiceDriver } from "./driver-identity";
+import { sharedInvoiceDrivers, matchesInvoiceDriver } from "./driver-identity";
 import { domyslneDaneMiesiaca } from "./business-logic";
 import { findWorkspaceInvoiceConflict, invoiceImportError, invoiceSourceRows, recalculateInvoiceImport, savedInvoicePreview, saveInvoicePreview, type InvoicePreview } from "./invoice-import";
 import { grossMoney, invoiceDate, moneyCents, sumMoney } from "./invoice-settlement";
@@ -52,7 +52,7 @@ export function prepareFleetInvoice(base: InvoicePreview): InvoicePreview {
   for (const o of overrides) ensure(o && text(o.transportOrderId, 100) && typeof o.includeInSettlement === "boolean", "Nieprawidłowa korekta.");
   const additions = base.dodatkiReczne ?? [];
   ensure(Array.isArray(additions) && additions.length <= 200, "Za dużo dodatków faktury.");
-  const filters = { driverName: FLEET_DRIVERS[0], driverNames: [...FLEET_DRIVERS], vehicleType: base.filters?.vehicleType || "4/10", dateFrom: from, dateTo: to };
+  const filters = { ...sharedInvoiceDrivers(), vehicleType: base.filters?.vehicleType || "4/10", dateFrom: from, dateTo: to };
   for (const a of additions) {
     ensure(a && text(a.id, 100) && text(a.driverName, 200) && matchesInvoiceDriver(a.driverName, filters) && invoiceDate(a.date) && a.date >= from! && a.date <= to!, "Dodatek musi mieć kierowcę i datę z zakresu faktury.");
     ensure(cash(a.netto) && cash(a.brutto) && Number.isFinite(a.vatRate) && a.vatRate >= 0 && a.vatRate <= 1 && typeof a.addToInvoice === "boolean", "Nieprawidłowa kwota dodatku.");

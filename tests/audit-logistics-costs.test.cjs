@@ -12,6 +12,40 @@ const { podsumujSaldo, tekstRozliczeniaMiesiaca, udzialDrugiej, zbierzPozycjeMie
 
 const zenia = "YEVHENII PITIANIN", rafal = "RAFAL GUSTAB";
 const round = n => Math.round(n * 100) / 100;
+
+test("December switches the plate by driver, keeps Artur out of sales and deduplicates manual orders", () => {
+  const { sharedInvoiceDrivers } = require("../src/lib/driver-identity.ts");
+  const { previewDriverEntries } = require("../src/lib/admin-preview.ts");
+  const { invoiceDriverGroups, savedInvoicePreview } = require("../src/lib/invoice-import.ts");
+  const month = domyslneDaneMiesiaca(12);
+  const rows = [
+    ["PITIANIN YEVHENII", "1/I", 100.43, "Odbiór"],
+    ["Gustab Rafał", "2/I", 200.22, "Dostawa"],
+    ["Szady Artur", "3/I", 200.22, "Odbiór dokumentów"],
+    ["RAFAL GUSTAB", "4/D", 400.10, "Artur Szady"],
+    ["Rafał Gustab", "5/I", 50.01, "Mandat"],
+  ].map(([driverName, orderNumber, cost, notes]) => ({ driverName, orderNumber, cost, notes,
+    orderKind: orderNumber.at(-1), date: "2026-12-02", vehicleType: "4/10", km: 20 }));
+  const imported = settleInvoiceRows(rows, { ...sharedInvoiceDrivers(), vehicleType: "4/10", dateFrom: "2026-12-01", dateTo: "2026-12-31" });
+  const pdf = saveInvoicePreview(imported, "grudzien.pdf", "example");
+  month.faktury = [{ id: "pdf", kwota: pdf.brutto, pdfImport: pdf }];
+  month.zleceniaLog = [{ id: "manual", data: "2026-12-02", plate: "KK2063A", kierowca: "Artur", wartoscNetto: 200.22 }];
+  const r = obliczLogistyka({ miesiace: { 12: month } }, 12);
+  const car = who => r.perAuto.find(c => c.kierowca === who);
+  assert.equal(r.perAuto.length, 4);
+  assert.deepEqual([car("Rafał Gustab").plate, car("Rafał Gustab").zleceniaNetto, car("Rafał Gustab").liczbaZlecen], ["KK2063A", 200.22, 1]);
+  assert.deepEqual([car("Artur").plate, car("Artur").zleceniaNetto, car("Artur").liczbaZlecen], ["KK186EL", 200.22, 1]);
+  assert.equal(r.pominieteDuplikatyReczne[0].plate, "KK186EL");
+  assert.equal(month.zleceniaLog[0].plate, "KK2063A");
+  assert.deepEqual(r.wykluczoneDodatkiAutomatyczne.map(x => x.wartoscNetto), [50.01]);
+  assert.deepEqual([r.zleceniaNettoRazem, pdf.netto, pdf.brutto], [500.87, 750.76, 923.43]);
+  assert.deepEqual(invoiceDriverGroups(savedInvoicePreview(pdf)).map(g => g.net), [100.43, 650.33]);
+  assert.deepEqual(["zenia", "rafal"].map(d => previewDriverEntries(month, d).assignedNet), [100.43, 650.33]);
+  const november = obliczLogistyka({ miesiace: {} }, 11);
+  assert.deepEqual(november.perAuto.map(c => c.plate), ["KK8108N", "KK2063A", "KK9848Y"]);
+  month.logistykUstawienia = { liczBonusZaAuta: false };
+  assert.equal(obliczLogistyka({ miesiace: { 12: month } }, 12).autaBonus, 0);
+});
 function mixedInvoice(driverNames) {
   const row = (driverName, orderNumber, orderKind, cost, notes) => ({
     driverName, orderNumber, orderKind, cost, notes, date: "2026-11-02", vehicleType: "4/10", km: 10,
@@ -81,12 +115,12 @@ test("November, December tab and year forecast have distinct totals up to the Wa
   const run = date => logisticsStatement({ miesiace: {} }, logisticsCurrentMonth(new Date(date)));
   const nov = run("2026-11-30T22:59:59Z");
   assert.equal(nov.razemOkres, 2400);
-  assert.equal(nov.prognozaRoczna, 3000);
+  assert.equal(nov.prognozaRoczna, 3200);
   assert.deepEqual(nov.miesiace.map(r => r.nalezneNarastajaco), [600, 1200, 1800, 2400, 2400]);
   const dec = nov.miesiace.at(-1);
-  assert.deepEqual([dec.miesiac, dec.prognoza, dec.autaBonus], [12, true, 600]);
+  assert.deepEqual([dec.miesiac, dec.prognoza, dec.autaBonus], [12, true, 800]);
   const arrived = run("2026-11-30T23:00:00Z");
-  assert.equal(arrived.razemOkres, 3000);
+  assert.equal(arrived.razemOkres, 3200);
   assert.equal(arrived.miesiace.at(-1).prognoza, false);
 });
 
