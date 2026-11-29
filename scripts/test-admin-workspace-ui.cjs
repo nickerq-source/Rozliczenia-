@@ -86,23 +86,35 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       const base = `http://127.0.0.1:${server.address().port}/admin?miesiac=11`;
       await page.clock.setFixedTime(new Date('2026-11-29T12:00:00Z'));
       if (process.argv.includes('--cost-entry-only')) {
-        for (const [driver, name] of [['rafal', 'Rafał Gustab'], ['zenia', 'Yevhenii Pitianin']]) {
-          await page.goto(base + '&menu=firma&zakladka=koszty');
-          await page.locator('summary').filter({ hasText: 'Dodaj koszt' }).click();
-          await page.getByRole('link', { name, exact: true }).click();
-          assert.ok(page.url().includes('miesiac=11') && page.url().includes('kierowca=' + driver));
+        await page.goto(base + '&menu=firma&zakladka=koszty');
+        for (const owner of ['firma', 'rafal', 'zenia']) {
           await page.getByRole('button', { name: '+ Dodaj koszt', exact: true }).click();
-          const description = 'Serwis testowy ' + driver;
+          const row = page.getByRole('group', { name: 'Pozycja zakupu' }).last();
+          assert.equal(await row.getByLabel('Dotyczy').inputValue(), 'firma');
+          if (owner !== 'firma') await row.getByLabel('Dotyczy').selectOption(owner);
+          const description = 'Zakup testowy ' + owner;
           const saved = page.waitForResponse(async r => r.url().includes('/api/workspace/') && r.request().method() === 'PUT' && r.ok() &&
-            (await r.json()).data?.miesiace[11]?.inneKoszty.some(k => k.driverId === driver && k.nazwa === description));
-          await page.locator('input:focus').fill(description);
+            (await r.json()).data?.miesiace[11]?.inneKoszty.some(k => k.koszt === 123 && k.nazwa === description));
+          await row.getByPlaceholder('Opis…').fill(description);
+          await row.getByPlaceholder('0', { exact: true }).fill('123');
           await saved;
           await page.reload();
-          assert.ok(state.miesiace[11].inneKoszty.some(k => k.nazwa === description && k.driverId === driver));
+          await page.getByRole('button', { name: '+ Dodaj koszt', exact: true }).waitFor();
+          assert.ok(page.url().includes('menu=firma') && page.url().includes('miesiac=11'));
+          const posted = state.miesiace[11].inneKoszty.filter(k => k.nazwa === description);
+          assert.equal(posted.length, 1); assert.equal(posted[0].documentStatus, 'faktura');
+          assert.equal(posted[0].driverId, owner === 'firma' ? undefined : owner);
+          assert.equal(posted[0].companyExpense, owner === 'firma' ? true : undefined);
+        }
+        for (const driver of ['rafal', 'zenia']) {
+          await page.goto(base + '&menu=kierowcy&widok=samochod&kierowca=' + driver);
+          await page.getByLabel('Pojazd kierowcy').waitFor();
+          assert.equal(await page.getByRole('button', { name: '+ Dodaj koszt', exact: true }).count(), 0);
+          assert.equal(await page.locator('input[value="Zakup testowy firma"]').count(), 0);
         }
         assert.deepEqual(errors, []);
         await page.close();
-        console.log('PASS cost entry for both drivers at width ' + width);
+        console.log('PASS company and optional driver purchases at width ' + width);
         continue;
       }
       if (process.argv.includes('--rafal-orders-only')) {
@@ -338,11 +350,17 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       await page.getByLabel('Rejestracja', { exact: true }).fill('TEST 2');
       await page.getByLabel('Pojemność baku (l)', { exact: true }).fill('100');
       await page.getByRole('button', { name: 'Zapisz pojazd', exact: true }).click();
+      await menu().getByRole('button', { name: 'Menu główne', exact: true }).click();
+      await company().getByRole('button', { name: 'Koszty', exact: true }).click();
       await page.getByRole('button', { name: '+ Dodaj koszt', exact: true }).click();
-      await page.getByPlaceholder('Opis…', { exact: true }).fill('Serwis Rafała');
-      await page.getByPlaceholder('0', { exact: true }).first().fill('123');
+      const newPurchase = page.getByRole('group', { name: 'Pozycja zakupu' }).last();
+      await newPurchase.getByLabel('Dotyczy').selectOption('rafal');
+      await newPurchase.getByPlaceholder('Opis…', { exact: true }).fill('Serwis Rafała');
+      await newPurchase.getByPlaceholder('0', { exact: true }).fill('123');
       // Switch into a fleet write while an ordinary debounced write is pending.
       delaySave = true;
+      await menu().getByRole('button', { name: 'Kierowcy', exact: true }).click();
+      await page.getByRole('button', { name: 'Rafał Gustab', exact: true }).click();
       await driverView('Dni i wypłata');
       await page.getByLabel('Kursy 2026-11-04', { exact: true }).fill('3');
       await page.getByText('Wszystkie zmiany zapisane', { exact: false }).waitFor();

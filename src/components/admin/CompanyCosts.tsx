@@ -2,17 +2,21 @@
 import { useState, type ComponentProps } from "react";
 import { KosztyTab } from "../tabs/KosztyTab";
 import { formatZl, obliczWynikMiesiaca } from "@/lib/business-logic";
-import { driverOperatingCosts } from "@/lib/driver-costs";
-import { DRIVER_NAMES, type DriverId } from "@/lib/admin-navigation";
-import { CostEntryPicker } from "./CostEntryPicker";
+import { companyPurchaseCosts, driverOperatingCosts } from "@/lib/driver-costs";
+import { DRIVER_NAMES } from "@/lib/admin-navigation";
 
-export function CompanyCosts({ onOpen, ...props }: ComponentProps<typeof KosztyTab> & { onOpen: (driver: DriverId) => void }) {
-  const [split, setSplit] = useState(false);
+export function CompanyCosts(props: ComponentProps<typeof KosztyTab>) {
+  const [view, setView] = useState<"zakupy" | "suma" | "rozliczenie">("zakupy");
   const total = obliczWynikMiesiaca(props.miesiac, props.dane, props.ustawienia, props.wszystkieMiesiace);
   return <>
-    <section className="bg-surface px-4 py-2" aria-label="Zbiorcze koszty firmy">
-      <h1 className="py-3 text-xl font-bold">Koszty firmy</h1>
-      {!props.dane.zamkniety?.locked && <CostEntryPicker month={props.miesiac} onOpen={onOpen} />}
+    <h1 className="text-xl font-bold">Koszty firmy</h1>
+    <nav aria-label="Widok kosztów" className="grid grid-cols-3 gap-1 rounded-lg bg-surface p-1">
+      {([["zakupy", "Zakupy"], ["suma", "Podsumowanie"], ["rozliczenie", "Wspólnicy 50/50"]] as const).map(([id, label]) =>
+        <button key={id} aria-pressed={view === id} onClick={() => setView(id)} className={"min-h-11 rounded-md px-1 text-xs font-bold " + (view === id ? "bg-amber-brand text-amber-ink" : "text-dim")}>{label}</button>)}
+    </nav>
+    {view === "zakupy" && <fieldset disabled={!!props.dane.zamkniety?.locked}><KosztyTab key={props.miesiac} {...props} section="samochod" /></fieldset>}
+    {view === "suma" && <section className="bg-surface px-4 py-2" aria-label="Zbiorcze koszty firmy">
+      <div className="flex justify-between gap-4 border-b border-line py-3 text-sm"><span>Zakupy ogólnofirmowe</span><strong className="tabular-nums">{formatZl(companyPurchaseCosts(props.dane, props.ustawienia).total)}</strong></div>
       {(["zenia", "rafal"] as const).map(driver => {
         const costs = driverOperatingCosts(props.dane, total, driver, props.ustawienia, props.vehicles);
         return <div key={driver} className="border-b border-line py-3 text-sm">
@@ -21,8 +25,7 @@ export function CompanyCosts({ onOpen, ...props }: ComponentProps<typeof KosztyT
         </div>;
       })}
       <div className="flex justify-between gap-4 py-4 font-bold"><span>Razem koszty firmy</span><span className="tabular-nums text-amber-brand">{formatZl(total.kosztyOperacyjne)}</span></div>
-    </section>
-    <button aria-expanded={split} className="w-full rounded-lg border border-line bg-surface px-4 py-3 text-left text-sm font-bold" onClick={() => setSplit(!split)}>Rozliczenie wspólników 50/50</button>
-    {split && <KosztyTab {...props} section="rozliczenie" />}
+    </section>}
+    {view === "rozliczenie" && <KosztyTab {...props} section="rozliczenie" />}
   </>;
 }

@@ -1,12 +1,11 @@
 "use client";
 
 import { DriverAvatar } from "../admin/DriverAvatar";
-import { CostEntryPicker } from "../admin/CostEntryPicker";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DaneMiesiaca, MiesiącId, PDFImportDiagnosticRow, WorkspaceData } from "@/lib/types";
 import { PREVIEW_DRIVERS, preparePreviewSnapshot, previewMonth, previewSearch, readPreviewLocation, type PreviewDay, type PreviewLocation, type PreviewSection } from "@/lib/admin-preview";
-import { formatZl, czyTankowanieWliczane } from "@/lib/business-logic";
+import { formatZl, czyTankowanieWliczane, obliczLeasingLegacy } from "@/lib/business-logic";
 import { MIESIACE_ZAKRESU, POLSKIE_MIESIACE, getDefaultMonth } from "@/lib/dates";
 import { calculateInvoiceAmounts } from "@/lib/invoice-amounts";
 import { invoiceDriverGroups, savedInvoicePreview } from "@/lib/invoice-import";
@@ -112,7 +111,7 @@ export function AdminPreview({ source, updatedAt, live }: { source: WorkspaceDat
       vehicle: snapshot.vehicles?.find(v => v.id === t.vehicleId)?.registration ?? t.vehicleId ?? null })),
     ...dane.inneKoszty.map(k => ({ id: `cost-${k.id}`, date: k.data, label: k.nazwa || kategoriaLabel(k.kategoria), category: "pozostale" as const, included: true, status: "", source: k, vehicle: null })),
   ].sort((a, b) => b.date.localeCompare(a.date));
-  const hasLegacyLease = result.leasing > 0 && !dane.inneKoszty.some(k => k.kategoria === "leasing" && k.koszt > 0);
+  const legacyLease = result.leasing > 0 ? obliczLeasingLegacy(dane) : 0;
 
   return <div className="admin-preview">
     <div className="pv-mode"><span><IconLock size={14} aria-hidden />{live ? "Panel administratora · zapis do bazy" : "Podgląd · tylko odczyt"}</span><a href={legacyUrl("podsumowanie")}>Wróć do obecnego panelu</a></div>
@@ -194,7 +193,7 @@ export function AdminPreview({ source, updatedAt, live }: { source: WorkspaceDat
       {section === "koszty" && <>
         <h1>Koszty zakupowe</h1><div className="pv-tabs" aria-label="Rodzaj kosztów">{([ ["wszystkie", "Wszystkie"], ["paliwo", "Paliwo"], ["pozostale", "Pozostałe"] ] as const).map(([id, title]) => <button key={id} aria-pressed={location.filter === id} onClick={() => navigate({ filter: id })}>{title}</button>)}</div>
         <Row label="Zakupy w wyniku miesiąca · brutto">{available ? formatZl(result.paliwo + result.inne + result.leasing) : "Brak danych"}</Row>
-        {!dane.zamkniety?.locked && <CostEntryPicker month={month} />}
+        {!dane.zamkniety?.locked && <a className="pv-old-link" href={legacyUrl("koszty")}>Dodaj koszt firmowy</a>}
         {groupedCosts.filter(row => location.filter === "wszystkie" || row.category === location.filter).map(row => {
           const cost = rozbijWpis(row.source, settings, row.category === "paliwo" ? "paliwo_adblue" : "inne");
           return <details key={row.id}><summary><span>{row.label}<small>{row.date} · {row.status || (row.included ? "Wliczony" : "Poza wynikiem")}</small></span><strong>{formatZl(cost.brutto)}<small>brutto</small></strong></summary>
@@ -203,8 +202,8 @@ export function AdminPreview({ source, updatedAt, live }: { source: WorkspaceDat
             <p>{row.source.opis}</p>
           </details>;
         })}
-        {hasLegacyLease && location.filter !== "paliwo" && <Row label="Leasing · zapis historyczny">{formatZl(result.leasing)}</Row>}
-        {!groupedCosts.length && !hasLegacyLease && <p className="pv-empty">Brak zapisanych zakupów.</p>}
+        {legacyLease > 0 && location.filter !== "paliwo" && <Row label="Leasing · zapis historyczny">{formatZl(legacyLease)}</Row>}
+        {!groupedCosts.length && !legacyLease && <p className="pv-empty">Brak zapisanych zakupów.</p>}
         {oldPanel("koszty", "Dodawanie i zatwierdzanie kosztów")}
       </>}
       {extraSections.some(([id]) => id === section) && <h1>{companyMenu.find(([id]) => id === section)?.[1]}</h1>}

@@ -34,8 +34,8 @@ import { DriverHistory } from "./admin/DriverHistory";
 import { DriverWorkspace } from "./admin/DriverWorkspace";
 import { CompanyCosts } from "./admin/CompanyCosts";
 
-function CompanyOrLegacyCosts({ company, onOpen, ...props }: ComponentProps<typeof CompanyCosts> & { company: boolean }) {
-  return company ? <CompanyCosts {...props} onOpen={onOpen} /> : <KosztyTab {...props} />;
+function CompanyOrLegacyCosts({ company, ...props }: ComponentProps<typeof KosztyTab> & { company: boolean }) {
+  return company ? <CompanyCosts {...props} /> : <KosztyTab {...props} />;
 }
 
 // Tło z obrazu + ciemna nakładka; karty leżą nad nakładką
@@ -390,7 +390,7 @@ function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
                 </div>
               )}
 
-              <fieldset disabled={fleetBusy || (monthLocked && aktywnaZakladka !== "podsumowanie")} className={monthLocked ? "opacity-80" : undefined}>
+              <fieldset disabled={fleetBusy || (monthLocked && aktywnaZakladka !== "podsumowanie" && !(useMenu && aktywnaZakladka === "koszty"))} className={monthLocked ? "opacity-80" : undefined}>
                 <div className="space-y-4">
                   {aktywnaZakladka === "podsumowanie" && (
                     <PodsumowanieTab
@@ -424,7 +424,6 @@ function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
                   {aktywnaZakladka === "koszty" && (
                     <CompanyOrLegacyCosts
                       company={useMenu}
-                      onOpen={driver => choose({ ...location, area: "kierowcy", driver, view: "samochod" })}
                       miesiac={aktywnyMiesiac}
                       dane={daneMiesiaca}
                       onUpdate={handleUpdateMiesiac}

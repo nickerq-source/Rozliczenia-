@@ -73,6 +73,8 @@ import {
 import { currentDayReport } from "@/lib/day-confirmation";
 import type { Approval } from "@/lib/driver-approval";
 import { logChange } from "@/lib/audit";
+import { purchaseOwner } from "@/lib/driver-costs";
+import { DRIVER_NAMES } from "@/lib/admin-navigation";
 import { SkanParagonu } from "../SkanParagonu";
 import { Rozliczenie5050Panel } from "../Rozliczenie5050Panel";
 import { ZalacznikPreview } from "../ZalacznikPreview";
@@ -80,6 +82,7 @@ import { cn } from "@/lib/utils";
 import { useAppBackLayer, useSwipeNavigation } from "@/lib/mobile-navigation";
 
 interface Props {
+  driverProfile?: boolean;
   payrollAction?: React.ReactNode;
   section?: WidokKosztow;
   miesiac: MiesiącId;
@@ -928,7 +931,7 @@ function FuelStatsPanel({
 
 
 
-export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia, wszystkieMiesiace, vehicles, saveStatus, focusZgloszenieId, saveDecision, section, payrollAction }: Props) {
+export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia, wszystkieMiesiace, vehicles, saveStatus, focusZgloszenieId, saveDecision, section, payrollAction, driverProfile = false }: Props) {
   const fuelVehicles = useMemo(
     () => (vehicles?.length ? vehicles : [DEFAULT_FUEL_VEHICLE]),
     [vehicles]
@@ -1338,6 +1341,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
   // kategoryzujemy automatycznie: reguły od ręki (jeden batch), reszta → AI w tle.
   // Ręcznie ustawiona kategoria (manual/rule/ai) NIE jest ruszana.
   useEffect(() => {
+    if (dane.zamkniety?.locked || (!driverProfile && section === "samochod")) return;
     if (section && section !== "tankowanie" && section !== "samochod") return;
     type Reg = { id: string; kategoria: KategoriaKosztu; typ: "tankowanie" | "inne" };
     const reguly: Reg[] = [];
@@ -1396,11 +1400,12 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
       })();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dane.tankowanie, dane.inneKoszty, section]);
+  }, [dane.tankowanie, dane.inneKoszty, dane.zamkniety?.locked, driverProfile, section]);
 
   // Stare wpisy z JSONB nie miały pola paidBy. Uzupełniamy je raz na miesiąc,
   // żeby rozliczenie Artur/Damian/Firma nie miało pustych wartości.
   useEffect(() => {
+    if (dane.zamkniety?.locked || (!driverProfile && section === "samochod")) return;
     if (section && section !== "tankowanie" && section !== "samochod") return;
     if (payerBackfillDone.current.has(miesiac)) return;
     const needsBackfill =
@@ -1419,7 +1424,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
         paidBy: normalizePayer(k.paidBy),
       })),
     }));
-  }, [dane.tankowanie, dane.inneKoszty, miesiac, onUpdate, section]);
+  }, [dane.tankowanie, dane.inneKoszty, dane.zamkniety?.locked, driverProfile, miesiac, onUpdate, section]);
 
   const {
     dniowki,
@@ -1588,7 +1593,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
             isFullTank: (wpis as WpisTankowania).isFullTank ?? true,
             createdAt: (wpis as WpisTankowania).createdAt ?? new Date().toISOString(),
           }
-        : {}),
+        : { companyExpense: true as const, driverId: undefined }),
     };
     onUpdate((prev) =>
       typ === "tankowanie"
@@ -1693,7 +1698,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
       ...prev,
       inneKoszty: [
         ...prev.inneKoszty,
-        { id, data: "", nazwa: "", koszt: 0, paidBy: ustawienia.defaultPayer ?? "Firma", includeInSplit: true },
+        { id, data: "", nazwa: "", koszt: 0, companyExpense: true, hasInvoice: true, documentStatus: "faktura", paidBy: ustawienia.defaultPayer ?? "Firma", includeInSplit: true },
       ],
     }));
     setStronaInne(Math.ceil((liczbaInnych + 1) / KOSZTY_NA_STRONE));
@@ -1704,6 +1709,23 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
       ...prev,
       inneKoszty: prev.inneKoszty.map((k) => (k.id === id ? { ...k, ...patch } : k)),
     }));
+  }
+
+  function renderPurchaseOwner(k: WpisInnegoKosztu) {
+    const owner = purchaseOwner(k, vehicles);
+    return <label className="flex flex-wrap items-center gap-2 text-xs font-semibold text-dim">Dotyczy
+      <select className="min-h-11 rounded-lg border border-line bg-input px-3 text-sm text-ink"
+        value={owner} onChange={e => {
+          const next = e.target.value;
+          if (next !== "firma" && next !== "zenia" && next !== "rafal") return;
+          updateInny(k.id, { companyExpense: next === "firma" ? true : undefined, driverId: next === "firma" ? undefined : next });
+          logChange({ workspaceId: token, userName, action: "koszt_przypisanie", entity: "cost", entityId: k.id,
+            oldValue: { owner }, newValue: { owner: next }, description: `Zmieniono przypisanie kosztu: ${k.nazwa || "zakup"}.` });
+        }}>
+        <option value="firma">Firma (bez kierowcy)</option>
+        <option value="zenia">{DRIVER_NAMES.zenia}</option><option value="rafal">{DRIVER_NAMES.rafal}</option>
+      </select>
+    </label>;
   }
 
   // ─── PŁATNIK / 50/50 (wspólne dla tankowania i innych kosztów) ───────────────
@@ -1759,14 +1781,14 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
     onUpdate((prev) => ({ ...prev, leasing: val }));
   }
 
-  function addLeasing() {
+  function addLeasing(replaceLegacy = false) {
     const leasingMonth = `2026-${String(miesiac).padStart(2, "0")}`;
     const istnieje = dane.inneKoszty.some((k) => k.kategoria === "leasing" && k.leasingMonth === leasingMonth);
     if (istnieje && !window.confirm("Rata leasingu za ten miesiąc już istnieje. Dodać kolejną?")) {
       return;
     }
 
-    const kwotaStartowa = parseNum(dane.leasing);
+    const kwotaStartowa = replaceLegacy ? parseNum(dane.leasing) : 0;
     onUpdate((prev) => ({
       ...prev,
       inneKoszty: [
@@ -1775,6 +1797,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
           id: uuidv4(),
           data: "",
           nazwa: `Leasing ${leasingMonth}`,
+          ...(replaceLegacy ? { driverId: "zenia" as const } : { companyExpense: true as const }),
           koszt: kwotaStartowa,
           paidBy: "Firma",
           kategoria: "leasing",
@@ -2689,17 +2712,17 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
 
       {/* ── PODKATEGORIA: SAMOCHÓD I DZIAŁALNOŚĆ ────────────────────────── */}
       {showSamochod && <Card>
-        <CardTitle>Samochód i działalność</CardTitle>
+        <CardTitle>{driverProfile ? "Samochód i działalność" : "Faktury zakupowe i inne wydatki"}</CardTitle>
         <p className="mb-3 text-xs text-dim">
           Części, serwis, naprawy, opłaty, internet, telefon, wyposażenie i inne koszty firmowe.
         </p>
-        <button onClick={addInny} disabled={!!dane.zamkniety?.locked}
+        {!driverProfile && <button onClick={addInny} disabled={!!dane.zamkniety?.locked}
           className="mb-3 w-full min-h-[44px] rounded-lg border border-amber-brand/50 text-sm font-bold text-amber-brand disabled:opacity-50">
           + Dodaj koszt
-        </button>
+        </button>}
         <div className="space-y-2">
           {inneWidoczne.map((k) => (
-            <div key={k.id} className="rounded-xl border border-line/60 p-2 space-y-1.5">
+            <div key={k.id} role="group" aria-label="Pozycja zakupu" className="rounded-xl border border-line/60 p-2 space-y-1.5">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-[auto_minmax(0,1fr)_112px_auto_auto] sm:items-center">
                 <DatePill
                   value={k.data}
@@ -2744,6 +2767,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                 </div>
               </div>
 
+              {!driverProfile && renderPurchaseOwner(k)}
               {/* Kategoria + ostrzeżenia + zatwierdzanie AI */}
               <div className="grid grid-cols-1 gap-1.5">
                 <KategoriaBadge
@@ -2796,16 +2820,16 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
           ))}
         </div>
         <Pager strona={inneStrona} total={inneTotalStron} onZmiana={setStronaInne} />
-        <SkanParagonu
+        {!driverProfile && <SkanParagonu
           typ="inne"
           ustawienia={ustawienia}
           onZapisz={(w) => dodajZeSkanu(w, "inne")}
-        />
+        />}
         {inneBezLeasingu.length > 0 && (
           <div className="flex items-center gap-2 mt-3 rounded-2xl bg-surface2 border border-line px-4 py-3">
             <IconPackage size={18} className="text-amber-brand" />
-            <span className="text-sm text-dim flex-1">Suma samochód i działalność</span>
-            <span className="tabular-nums text-white font-bold">{formatZlCaly(sumaInne)}</span>
+            <span className="text-sm text-dim flex-1">{driverProfile ? "Suma samochód i działalność" : "Suma zakupów bez leasingu"}</span>
+            <span className="tabular-nums text-white font-bold">{formatZl(sumaInne)}</span>
           </div>
         )}
       </Card>}
@@ -2827,7 +2851,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
           </span>
         </div>
 
-        {parseNum(dane.leasing) > 0 && leasingEntries.length === 0 && (
+        {parseNum(dane.leasing) > 0 && !leasingEntries.some(k => purchaseOwner(k, vehicles) === "zenia") && (
           <div className="mb-3 rounded-2xl border border-amber-brand/35 bg-amber-brand/10 p-3">
             <p className="text-xs font-bold text-amber-brand">Stara rata leasingu</p>
             <p className="mt-1 text-xs text-dim">
@@ -2840,18 +2864,18 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                 placeholder="2300"
                 className="!text-base"
               />
-              <button
+              {!driverProfile && <button
                 type="button"
-                onClick={addLeasing}
+                onClick={() => addLeasing(true)}
                 className="rounded-xl bg-amber-brand px-3 py-2 text-sm font-extrabold text-amber-ink"
               >
                 Przepisz
-              </button>
+              </button>}
             </div>
           </div>
         )}
 
-        {parseNum(dane.leasing) > 0 && leasingEntries.length > 0 && (
+        {parseNum(dane.leasing) > 0 && leasingEntries.some(k => purchaseOwner(k, vehicles) === "zenia") && (
           <p className="mb-3 rounded-xl border border-line bg-surface2/70 px-3 py-2 text-[11px] text-dim">
             Stara kwota leasingu {formatZl(dane.leasing)} jest zostawiona w danych historycznych, ale nie jest doliczana, bo masz już raty leasingowe jako wpisy kosztów.
           </p>
@@ -2942,6 +2966,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                   </div>
                 </div>
 
+                {!driverProfile && renderPurchaseOwner(k)}
                 <textarea
                   value={k.opis ?? ""}
                   onChange={(e) => updateInny(k.id, { opis: e.target.value })}
@@ -3032,13 +3057,13 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
           })}
         </div>
 
-        <button
+        {!driverProfile && <button
           type="button"
-          onClick={addLeasing}
+          onClick={() => addLeasing()}
           className="mt-3 w-full min-h-[44px] rounded-xl border border-dashed border-amber-brand/50 py-2.5 text-sm font-bold text-amber-brand transition-all duration-150 hover:bg-amber-brand/10"
         >
           + Dodaj ratę leasingu
-        </button>
+        </button>}
       </Card>}
 
       {/* Info o domyślnym traktowaniu kosztów */}

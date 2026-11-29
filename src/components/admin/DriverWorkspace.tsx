@@ -85,7 +85,7 @@ export function DriverWorkspace({ data, month, driver, view, onView, token, user
     {(view === "samochod" || (view === "tankowanie" || view === "statystyki") && vehicle || view === "wyplata" && driver === "zenia") && <KosztyTab
       key={`${driver}-${month}-${view}-${vehicle?.id}`} section={view === "wyplata" ? "wyplata" : view === "samochod" ? "samochod" : view === "statystyki" ? "statystyki" : "tankowanie"}
       miesiac={month} dane={view === "statystyki" ? months[month] ?? scoped : scoped} ustawienia={settings} token={token} userName={userName} saveStatus={status}
-      wszystkieMiesiace={months} vehicles={vehicle ? [vehicle] : []} focusZgloszenieId={focus}
+      driverProfile wszystkieMiesiace={months} vehicles={vehicle ? [vehicle] : []} focusZgloszenieId={focus}
       payrollAction={view === "wyplata" ? <SaveDaysButton disabled={saveDisabled} onSave={savePending} /> : undefined}
       onUpdate={view === "wyplata" ? updateMonth : updater => updateMonth(prev => updateDriverMonth(prev, driver, data.vehicles, updater, vehicle?.id))}
       saveDecision={save}

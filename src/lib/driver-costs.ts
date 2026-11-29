@@ -1,4 +1,4 @@
-import type { DaneMiesiaca, FuelVehicleConfig, KosztVatInfo, UstawieniaPodatkowe, WorkspaceData, WpisTankowania, WynikMiesiaca } from "./types";
+import type { DaneMiesiaca, FuelVehicleConfig, KosztVatInfo, UstawieniaPodatkowe, WorkspaceData, WpisInnegoKosztu, WpisTankowania, WynikMiesiaca } from "./types";
 import { obliczInneKoszty, obliczKosztLeasingu, obliczKosztPaliwa } from "./business-logic";
 import { sumMoney } from "./invoice-settlement";
 import type { DriverId } from "./admin-navigation";
@@ -16,11 +16,22 @@ export function costDriver(cost: KosztVatInfo & { vehicleId?: string }, vehicles
   return assigned ?? "zenia";
 }
 
+export function purchaseOwner(cost: WpisInnegoKosztu, vehicles?: FuelVehicleConfig[]): DriverId | "firma" {
+  return cost.companyExpense ? "firma" : costDriver(cost, vehicles);
+}
+
+export function companyPurchaseCosts(month: DaneMiesiaca, settings: UstawieniaPodatkowe) {
+  const rows = month.inneKoszty.filter(c => c.companyExpense);
+  const other = obliczInneKoszty(rows, settings);
+  const leasing = obliczKosztLeasingu({ leasing: 0, inneKoszty: rows }, settings);
+  return { other, leasing, total: sumMoney([other, leasing]) };
+}
+
 export function driverMonth(month: DaneMiesiaca, driver: DriverId, vehicles?: FuelVehicleConfig[], vehicleId?: string): DaneMiesiaca {
   return { ...month,
     partnerClearings: undefined, // A company settlement must not offset a single vehicle's expenses.
     tankowanie: month.tankowanie.filter(t => costDriver(t, vehicles) === driver && (!vehicleId || t.vehicleId === vehicleId || (!t.vehicleId && vehicleId === DEFAULT_FUEL_VEHICLE.id))),
-    inneKoszty: month.inneKoszty.filter(c => costDriver(c, vehicles) === driver),
+    inneKoszty: month.inneKoszty.filter(c => purchaseOwner(c, vehicles) === driver),
     leasing: driver === "zenia" ? month.leasing : 0,
   };
 }
@@ -35,9 +46,9 @@ export function driverOperatingCosts(month: DaneMiesiaca, company: WynikMiesiaca
   // Activity and replacement of the legacy lease are decided for the company month.
   // Rafał owns his explicit instalments; the remaining booked lease belongs to Żenia.
   const rafalLease = obliczKosztLeasingu({
-    leasing: 0, inneKoszty: month.inneKoszty.filter(c => costDriver(c, vehicles) === "rafal"),
+    leasing: 0, inneKoszty: month.inneKoszty.filter(c => purchaseOwner(c, vehicles) === "rafal"),
   }, settings);
-  const leasing = driver === "rafal" ? rafalLease : sumMoney([company.leasing, -rafalLease]);
+  const leasing = driver === "rafal" ? rafalLease : sumMoney([company.leasing, -rafalLease, -companyPurchaseCosts(month, settings).leasing]);
   return { salary, charges, fuel, other, leasing, total: sumMoney([salary, charges, fuel, other, leasing]) };
 }
 
