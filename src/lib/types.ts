@@ -391,7 +391,16 @@ export interface Obciazenie {
   utworzono: string; // ISO datetime
 }
 
+export interface PartnerClearing {
+  batchId: string;
+  month: MiesiącId;
+  signedCents: number; // Positive: previously due to Artur; negative: to Damian.
+  confirmedAt: string; // Confirmation timestamp, not the date money changed hands.
+  confirmedBy: string;
+}
+
 export interface DaneMiesiaca {
+  partnerClearings?: PartnerClearing[];
   rafal?: RafalMonth;
   faktury: FakturaWeek[];
   dni: Record<string, DzienKierowcy>; // klucz: "2026-06-01"

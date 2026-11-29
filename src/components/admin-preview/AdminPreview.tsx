@@ -1,6 +1,7 @@
 "use client";
 
 import { DriverAvatar } from "../admin/DriverAvatar";
+import { CostEntryPicker } from "../admin/CostEntryPicker";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DaneMiesiaca, MiesiącId, PDFImportDiagnosticRow, WorkspaceData } from "@/lib/types";
@@ -193,6 +194,7 @@ export function AdminPreview({ source, updatedAt, live }: { source: WorkspaceDat
       {section === "koszty" && <>
         <h1>Koszty zakupowe</h1><div className="pv-tabs" aria-label="Rodzaj kosztów">{([ ["wszystkie", "Wszystkie"], ["paliwo", "Paliwo"], ["pozostale", "Pozostałe"] ] as const).map(([id, title]) => <button key={id} aria-pressed={location.filter === id} onClick={() => navigate({ filter: id })}>{title}</button>)}</div>
         <Row label="Zakupy w wyniku miesiąca · brutto">{available ? formatZl(result.paliwo + result.inne + result.leasing) : "Brak danych"}</Row>
+        {!dane.zamkniety?.locked && <CostEntryPicker month={month} />}
         {groupedCosts.filter(row => location.filter === "wszystkie" || row.category === location.filter).map(row => {
           const cost = rozbijWpis(row.source, settings, row.category === "paliwo" ? "paliwo_adblue" : "inne");
           return <details key={row.id}><summary><span>{row.label}<small>{row.date} · {row.status || (row.included ? "Wliczony" : "Poza wynikiem")}</small></span><strong>{formatZl(cost.brutto)}<small>brutto</small></strong></summary>
@@ -219,7 +221,12 @@ export function AdminPreview({ source, updatedAt, live }: { source: WorkspaceDat
           {([ ["Zlecenia z faktur", logistics.zleceniaAutomatyczne], ["Dopisane ręcznie", logistics.zleceniaReczneDoRozliczenia], ["Odrzucone", logistics.wykluczoneDodatkiAutomatyczne] ] as const).map(([title, orders]) => <details key={title}><summary>{title} ({orders.length})</summary>{orders.map((order, i) => <details key={`${order.id}-${i}`}><summary><span>{order.data} · {order.kierowca}</span><strong>{formatZl(order.wartoscNetto)}</strong></summary><p>{order.opis || order.sourceDescription || order.sourceNotes || "Brak opisu"}</p><p>{order.sourceExclusionReason}</p></details>)}</details>)}
         </>}{oldPanel("zlecenia", "Edycja zleceń i ustawień logistyka")}
       </>}
-      {section === "wspolnicy" && available && (() => { const saldo = podsumujSaldo(zbierzPozycjeMiesiaca(dane, settings, month)); return <><Row label="Zapłacił Artur">{formatZl(saldo.arturPaid)}</Row><Row label="Zapłacił Damian">{formatZl(saldo.damianPaid)}</Row><Row label="Zapłaciła firma">{formatZl(saldo.firmaPaid)}</Row><p className="pv-notice">{tekstSalda(saldo, formatZl)}</p>{oldPanel("koszty", "Pełne rozliczenie wspólników")}</>; })()}
+      {section === "wspolnicy" && available && (() => {
+        const saldo = podsumujSaldo(zbierzPozycjeMiesiaca(dane, settings, month), dane.zamkniety?.locked ? [] : dane.partnerClearings);
+        return <><Row label="Zapłacił Artur">{formatZl(saldo.arturPaid)}</Row><Row label="Zapłacił Damian">{formatZl(saldo.damianPaid)}</Row><Row label="Zapłaciła firma">{formatZl(saldo.firmaPaid)}</Row>
+          {dane.partnerClearings?.map(e => <Row key={e.batchId} label={e.signedCents > 0 ? "Wyrównano na rzecz Artura" : "Wyrównano na rzecz Damiana"}>{formatZl(Math.abs(e.signedCents) / 100)}</Row>)}
+          <p className="pv-notice">{tekstSalda(saldo, formatZl)}</p>{oldPanel("koszty", "Pełne rozliczenie wspólników")}</>;
+      })()}
       {section === "raporty" && <>{podatkiRoku(snapshot).filter(t => source.miesiace?.[t.miesiac]).map(t => <details key={t.miesiac}><summary><span>{POLSKIE_MIESIACE[t.miesiac]} 2026</span><strong>{formatZl(t.cashflowPoPodatkach)}</strong></summary><Row label="Przychód netto">{formatZl(t.przychodNetto)}</Row><Row label="Koszty podatkowe">{formatZl(t.kosztyPodatkowe)}</Row><Row label="Podatek dochodowy">{formatZl(t.pitMiesiac)}</Row></details>)}{oldPanel("raport", "Eksport raportów")}</>}
       {section === "wiadomosci" && <>{(snapshot.notatki ?? []).filter(n => n.miesiac === month).map(n => <details key={n.id}><summary>{n.kanal === "kierowca" ? "Wątek kierowcy" : "Administratorzy"} · {n.autor}</summary><p className="pv-message">{n.tresc}</p></details>)}{!(snapshot.notatki ?? []).some(n => n.miesiac === month) && <p className="pv-empty">Brak wiadomości w tym miesiącu.</p>}{oldPanel("wiadomosci", "Pisanie wiadomości")}</>}
       {section === "ustawienia" && <>

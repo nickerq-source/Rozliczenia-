@@ -3,14 +3,16 @@ import { useState, type ComponentProps } from "react";
 import { KosztyTab } from "../tabs/KosztyTab";
 import { formatZl, obliczWynikMiesiaca } from "@/lib/business-logic";
 import { driverOperatingCosts } from "@/lib/driver-costs";
-import { DRIVER_NAMES } from "@/lib/admin-navigation";
+import { DRIVER_NAMES, type DriverId } from "@/lib/admin-navigation";
+import { CostEntryPicker } from "./CostEntryPicker";
 
-export function CompanyCosts(props: ComponentProps<typeof KosztyTab>) {
+export function CompanyCosts({ onOpen, ...props }: ComponentProps<typeof KosztyTab> & { onOpen: (driver: DriverId) => void }) {
   const [split, setSplit] = useState(false);
   const total = obliczWynikMiesiaca(props.miesiac, props.dane, props.ustawienia, props.wszystkieMiesiace);
   return <>
     <section className="bg-surface px-4 py-2" aria-label="Zbiorcze koszty firmy">
       <h1 className="py-3 text-xl font-bold">Koszty firmy</h1>
+      {!props.dane.zamkniety?.locked && <CostEntryPicker month={props.miesiac} onOpen={onOpen} />}
       {(["zenia", "rafal"] as const).map(driver => {
         const costs = driverOperatingCosts(props.dane, total, driver, props.ustawienia, props.vehicles);
         return <div key={driver} className="border-b border-line py-3 text-sm">

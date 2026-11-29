@@ -85,6 +85,26 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       const errors = []; page.on('pageerror', e => errors.push(e.message)); page.on('dialog', dialog => dialog.accept());
       const base = `http://127.0.0.1:${server.address().port}/admin?miesiac=11`;
       await page.clock.setFixedTime(new Date('2026-11-29T12:00:00Z'));
+      if (process.argv.includes('--cost-entry-only')) {
+        for (const [driver, name] of [['rafal', 'Rafał Gustab'], ['zenia', 'Yevhenii Pitianin']]) {
+          await page.goto(base + '&menu=firma&zakladka=koszty');
+          await page.locator('summary').filter({ hasText: 'Dodaj koszt' }).click();
+          await page.getByRole('link', { name, exact: true }).click();
+          assert.ok(page.url().includes('miesiac=11') && page.url().includes('kierowca=' + driver));
+          await page.getByRole('button', { name: '+ Dodaj koszt', exact: true }).click();
+          const description = 'Serwis testowy ' + driver;
+          const saved = page.waitForResponse(async r => r.url().includes('/api/workspace/') && r.request().method() === 'PUT' && r.ok() &&
+            (await r.json()).data?.miesiace[11]?.inneKoszty.some(k => k.driverId === driver && k.nazwa === description));
+          await page.locator('input:focus').fill(description);
+          await saved;
+          await page.reload();
+          assert.ok(state.miesiace[11].inneKoszty.some(k => k.nazwa === description && k.driverId === driver));
+        }
+        assert.deepEqual(errors, []);
+        await page.close();
+        console.log('PASS cost entry for both drivers at width ' + width);
+        continue;
+      }
       if (process.argv.includes('--rafal-orders-only')) {
         const date = '2026-11-03';
         await page.goto(base + '&menu=kierowcy&kierowca=rafal&widok=wyplata');

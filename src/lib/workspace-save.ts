@@ -93,6 +93,18 @@ function fuelIdCounts(data: WorkspaceData) {
 export function prepareWorkspaceSave(current: WorkspaceData, proposed: WorkspaceData): WorkspaceData {
   const candidate = preserveOwnerTransfers(current, { ...proposed, miesiace: { ...proposed.miesiace }, fleetHistory: current.fleetHistory });
   const closed: WorkspaceData["miesiace"] = {};
+  // Settlement history is server-owned, including when an old client saves its month.
+  for (const key of new Set([...Object.keys(current.miesiace), ...Object.keys(candidate.miesiace)])) {
+    const month = Number(key) as MiesiącId;
+    const history = current.miesiace[month]?.partnerClearings;
+    const next = candidate.miesiace[month];
+    if (history?.length && !next) throw new WorkspaceSaveError("Nie można usunąć miesiąca z rozliczeniem wspólników.");
+    if (!next || (!history && !("partnerClearings" in next))) continue;
+    const copy = { ...next };
+    if (history) copy.partnerClearings = history;
+    else delete copy.partnerClearings;
+    candidate.miesiace[month] = copy;
+  }
   const vehicles = getFuelVehicles(current).filter(v => v.active !== false);
   const defaultVehicle = vehicles.length === 1 ? vehicles[0].id : undefined;
   for (const [key, stored] of Object.entries(current.miesiace)) {

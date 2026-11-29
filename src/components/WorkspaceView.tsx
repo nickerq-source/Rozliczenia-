@@ -34,8 +34,8 @@ import { DriverHistory } from "./admin/DriverHistory";
 import { DriverWorkspace } from "./admin/DriverWorkspace";
 import { CompanyCosts } from "./admin/CompanyCosts";
 
-function CompanyOrLegacyCosts({ company, ...props }: ComponentProps<typeof KosztyTab> & { company: boolean }) {
-  return company ? <CompanyCosts {...props} /> : <KosztyTab {...props} />;
+function CompanyOrLegacyCosts({ company, onOpen, ...props }: ComponentProps<typeof CompanyCosts> & { company: boolean }) {
+  return company ? <CompanyCosts {...props} onOpen={onOpen} /> : <KosztyTab {...props} />;
 }
 
 // Tło z obrazu + ciemna nakładka; karty leżą nad nakładką
@@ -260,7 +260,7 @@ function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
   function toggleMonthLock() {
     const nazwa = POLSKIE_MIESIACE[aktywnyMiesiac];
     // Saldo 50/50 liczone teraz (miesiąc jeszcze otwarty) — snapshot na zamknięcie.
-    const saldo = podsumujSaldo(zbierzPozycjeMiesiaca(daneMiesiaca, ustawienia, aktywnyMiesiac));
+    const saldo = podsumujSaldo(zbierzPozycjeMiesiaca(daneMiesiaca, ustawienia, aktywnyMiesiac), monthLocked ? [] : daneMiesiaca.partnerClearings);
     const saldoTekst = tekstSalda(saldo, formatZlCaly);
 
     if (monthLocked) {
@@ -424,6 +424,7 @@ function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
                   {aktywnaZakladka === "koszty" && (
                     <CompanyOrLegacyCosts
                       company={useMenu}
+                      onOpen={driver => choose({ ...location, area: "kierowcy", driver, view: "samochod" })}
                       miesiac={aktywnyMiesiac}
                       dane={daneMiesiaca}
                       onUpdate={handleUpdateMiesiac}

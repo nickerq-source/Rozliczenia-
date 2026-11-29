@@ -13,15 +13,14 @@ import { kategoriaLabel } from "@/lib/tax";
 import { POLSKIE_MIESIACE, MIESIACE_ZAKRESU } from "@/lib/dates";
 import type { DaneMiesiaca, KosztPayer, MiesiącId, UstawieniaPodatkowe } from "@/lib/types";
 import {
-  Pozycja5050,
   Zrodlo5050,
   allocateShares,
+  openClearings,
   podsumujSaldo,
   tekstSalda,
   tekstRozliczeniaMiesiaca,
   udzialDrugiej,
   zbierzPozycje,
-  zbierzPozycjeMiesiaca,
 } from "@/lib/rozliczenie-5050";
 
 type Zakres = "miesiac" | "okres" | "wszystko";
@@ -89,25 +88,15 @@ export function Rozliczenie5050Panel({
 
   const maWszystkie = !!wszystkieMiesiace;
 
-  const pozycje = useMemo<Pozycja5050[]>(() => {
-    if (zakres === "miesiac" || !wszystkieMiesiace) {
-      if (miesiac) return dane ? zbierzPozycjeMiesiaca(dane, ustawienia, miesiac) : [];
-      if (wszystkieMiesiace) return zbierzPozycje(wszystkieMiesiace, ustawienia, [...MIESIACE_ZAKRESU]);
-      return [];
-    }
-    const zakresM: MiesiącId[] =
-      zakres === "okres"
-        ? MIESIACE_ZAKRESU.filter(m => m <= koniecOkresu)
-        : (Object.keys(wszystkieMiesiace)
-            .map((k) => Number(k) as MiesiącId)
-            .filter((n) => !Number.isNaN(n))
-            .sort((a, b) => a - b) as MiesiącId[]);
-    return zbierzPozycje(wszystkieMiesiace, ustawienia, zakresM);
+  const { pozycje, clearings } = useMemo(() => {
+    const months: Partial<Record<MiesiącId, DaneMiesiaca>> = { ...wszystkieMiesiace, ...(miesiac && dane ? { [miesiac]: dane } : {}) };
+    const selected = zakres === "miesiac" && miesiac ? [miesiac] : MIESIACE_ZAKRESU.filter(m => zakres !== "okres" || m <= koniecOkresu);
+    return { pozycje: zbierzPozycje(months, ustawienia, selected), clearings: selected.flatMap(m => openClearings(months[m])) };
   }, [zakres, wszystkieMiesiace, dane, miesiac, ustawienia, koniecOkresu]);
 
-  const saldo = useMemo(() => podsumujSaldo(pozycje), [pozycje]);
+  const saldo = useMemo(() => podsumujSaldo(pozycje, clearings), [pozycje, clearings]);
 
-  const shares = useMemo(() => allocateShares(pozycje), [pozycje]);
+  const shares = useMemo(() => allocateShares(pozycje, clearings), [pozycje, clearings]);
   const lista = useMemo(
     () =>
       pozycje
@@ -189,6 +178,9 @@ export function Rozliczenie5050Panel({
             <Wiersz label="Zapłacił Damian" value={formatZl(saldo.damianPaid)} />
             <Wiersz label="Udział Artura 50%" value={formatZl(saldo.udzialArtura)} />
             <Wiersz label="Udział Damiana 50%" value={formatZl(saldo.udzialDamiana)} />
+            {clearings.map(e => <Wiersz key={e.batchId + "-" + e.month}
+              label={POLSKIE_MIESIACE[e.month] + (e.signedCents > 0 ? " · wyrównano na rzecz Artura" : " · wyrównano na rzecz Damiana")}
+              value={formatZl(Math.abs(e.signedCents) / 100)} />)}
           </div>
           <p
             className={cn(

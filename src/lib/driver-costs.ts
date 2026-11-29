@@ -18,6 +18,7 @@ export function costDriver(cost: KosztVatInfo & { vehicleId?: string }, vehicles
 
 export function driverMonth(month: DaneMiesiaca, driver: DriverId, vehicles?: FuelVehicleConfig[], vehicleId?: string): DaneMiesiaca {
   return { ...month,
+    partnerClearings: undefined, // A company settlement must not offset a single vehicle's expenses.
     tankowanie: month.tankowanie.filter(t => costDriver(t, vehicles) === driver && (!vehicleId || t.vehicleId === vehicleId || (!t.vehicleId && vehicleId === DEFAULT_FUEL_VEHICLE.id))),
     inneKoszty: month.inneKoszty.filter(c => costDriver(c, vehicles) === driver),
     leasing: driver === "zenia" ? month.leasing : 0,

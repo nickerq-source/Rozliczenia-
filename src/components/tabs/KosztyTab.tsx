@@ -1684,13 +1684,16 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
 
   // ─── INNE KOSZTY ─────────────────────────────────────────────────────────────
 
+  const [newCostId, setNewCostId] = useState<string>();
   function addInny() {
+    const id = uuidv4();
+    setNewCostId(id);
     const liczbaInnych = dane.inneKoszty.filter((k) => !czyKosztLeasingu(k)).length;
     onUpdate((prev) => ({
       ...prev,
       inneKoszty: [
         ...prev.inneKoszty,
-        { id: uuidv4(), data: "", nazwa: "", koszt: 0, paidBy: ustawienia.defaultPayer ?? "Firma", includeInSplit: true },
+        { id, data: "", nazwa: "", koszt: 0, paidBy: ustawienia.defaultPayer ?? "Firma", includeInSplit: true },
       ],
     }));
     setStronaInne(Math.ceil((liczbaInnych + 1) / KOSZTY_NA_STRONE));
@@ -1847,7 +1850,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
       sums: saved ? { Artur: saved.arturPaid, Damian: saved.damianPaid, Firma: saved.firmaPaid } : sums,
       count,
       leaseShares,
-      rozliczenie: tekstRozliczeniaMiesiaca(dane.zamkniety, podsumujSaldo(rows), formatZl),
+      rozliczenie: tekstRozliczeniaMiesiaca(dane.zamkniety, podsumujSaldo(rows, dane.zamkniety?.locked ? [] : dane.partnerClearings), formatZl),
       firmaDoRozliczenia,
       firmaUdzialy: splitPrivateCost(firmaDoRozliczenia),
     };
@@ -2690,6 +2693,10 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
         <p className="mb-3 text-xs text-dim">
           Części, serwis, naprawy, opłaty, internet, telefon, wyposażenie i inne koszty firmowe.
         </p>
+        <button onClick={addInny} disabled={!!dane.zamkniety?.locked}
+          className="mb-3 w-full min-h-[44px] rounded-lg border border-amber-brand/50 text-sm font-bold text-amber-brand disabled:opacity-50">
+          + Dodaj koszt
+        </button>
         <div className="space-y-2">
           {inneWidoczne.map((k) => (
             <div key={k.id} className="rounded-xl border border-line/60 p-2 space-y-1.5">
@@ -2701,6 +2708,8 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                 <input
                   type="text"
                   value={k.nazwa}
+                  autoFocus={newCostId === k.id}
+                  onFocus={() => { if (newCostId === k.id) setNewCostId(undefined); }}
                   onChange={(e) => updateInny(k.id, { nazwa: e.target.value })}
                   onBlur={() => autoKategoryzuj(k.id, k.nazwa, k.koszt, k.data, "inne")}
                   placeholder="Opis…"
@@ -2787,12 +2796,6 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
           ))}
         </div>
         <Pager strona={inneStrona} total={inneTotalStron} onZmiana={setStronaInne} />
-        <button
-          onClick={addInny}
-          className="mt-3 w-full py-2.5 min-h-[44px] rounded-xl border border-dashed border-amber-brand/50 text-sm text-amber-brand hover:bg-amber-brand/10 transition-all duration-150"
-        >
-          + Dodaj koszt
-        </button>
         <SkanParagonu
           typ="inne"
           ustawienia={ustawienia}
