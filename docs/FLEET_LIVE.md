@@ -185,13 +185,32 @@ Through November 2026 there are three logistics cars, including Artur on KK2063A
 From the December settlement Artur has KK186EL and Rafał has KK2063A. The optional
 per-car bonus uses the roster for the settlement month. Artur's qualifying PDF
 orders still count for logistics, not for company sales; Damian's separate
-import is unchanged. The profit-share base and payroll rules were not changed.
+import is unchanged. Payroll rules were not changed.
 
 Changed files for this update:
 - Import: `src/app/api/import-invoice/route.ts`, `src/lib/driver-identity.ts`, `src/lib/invoice-table.ts`, `src/lib/invoice-settlement.ts`, `src/lib/invoice-import.ts`, `src/lib/fleet-commands.ts`, `src/lib/types.ts`.
 - Views: `src/components/WorkspaceView.tsx`, `src/components/ImportModal.tsx`, `src/components/admin-preview/AdminPreview.tsx`, `src/components/tabs/ZleceniaTab.tsx`.
 - Logistics: `src/lib/logistyk-auta.ts`, `src/lib/logistyk-orders.ts`, `src/lib/logistyk.ts`.
 - Verification: `tests/shared-invoice-drivers.test.cjs`, `tests/audit-logistics-costs.test.cjs`, `scripts/test-fleet-ui.cjs --invoices-only`, and this handoff.
+
+### December 2026: logistics profit bonus
+
+Only Rafał's car earns the configurable profit bonus from December. Start with
+his booked invoice rows and invoiced additions, subtract his actual payout,
+employment charges, approved fuel, lease and other assigned operating costs.
+VAT, income tax and owner health are the differences in the company's monthly
+liabilities with and without his activity, using the same opening balances.
+Do not treat VAT carried forward as cash or charge a second minimum health premium.
+Subtract booked Rafał orders that also earn order commission, then apply the
+rate once to a positive remainder. Unlinked manual orders and sales without
+driver attribution do not establish a sale by Rafał. November and earlier
+retain the historical rule. No change to company tax liabilities or payroll.
+
+Implementation: `src/lib/logistyk-rafal.ts`, `src/lib/logistyk.ts`,
+`src/lib/logistyk-calculation.ts`, `src/lib/tax.ts`. Views:
+`src/components/LogistykProwizja5Breakdown.tsx`, `src/components/LogistykSettingsPanel.tsx`,
+`src/components/tabs/ZleceniaTab.tsx`, `src/components/admin-preview/AdminPreview.tsx`.
+Regression tests: `tests/logistyk-rafal-profit.test.cjs`.
 
 Regression coverage: full-month atomic save, one audit event, surgical undo,
 validation failure without partial writes, closed months, month/driver isolation,

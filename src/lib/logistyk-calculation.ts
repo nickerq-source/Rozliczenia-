@@ -5,18 +5,16 @@ function nonNegative(value: number): number {
 }
 
 /**
- * Prowizja od wyniku firmy jest liczona od końcowej gotówki po wszystkich podatkach,
- * pomniejszonej wyłącznie o zlecenia Żeni, które dostały już prowizję od zleceń.
- * Ręczne zlecenia pozostałych aut nie wchodzą do wyniku firmy z faktur, więc
- * nie wolno odejmować ich od tej podstawy drugi raz.
+ * Apply the configured rate once to a positive residual, excluding booked sales
+ * that earned an order commission in the same settlement scope.
  */
 export function calculateLogisticsProfitShare(
   finalCashAfterAllTaxes: number,
-  zeniOrdersNet: number,
+  commissionedOrdersNet: number,
   rate: number
 ): { base: number; commission: number } {
   const base = round2(
-    Math.max(0, nonNegative(finalCashAfterAllTaxes) - nonNegative(zeniOrdersNet))
+    Math.max(0, nonNegative(finalCashAfterAllTaxes) - nonNegative(commissionedOrdersNet))
   );
   const commission = round2(base * nonNegative(rate));
 

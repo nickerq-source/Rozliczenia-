@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { LogistykUstawienia, MiesiącId } from "@/lib/types";
 import { POLSKIE_MIESIACE } from "@/lib/dates";
 import { NumInput } from "./ui/NumInput";
+import { NEW_ROSTER_MONTH } from "@/lib/logistyk-auta";
 import { Card, CardTitle } from "./ui/Card";
 import { IconCheck } from "./ui/icons";
 
@@ -50,8 +51,8 @@ export function LogistykSettingsPanel({
         <SettingRow
           checked={draft.liczProwizjeNaCzysto}
           onChecked={(value) => set("liczProwizjeNaCzysto", value)}
-          title="Prowizja od kwoty na czysto"
-          description="Liczona od końcowego wyniku po kosztach i podatkach zgodnie z rozpisaniem."
+          title={miesiac >= NEW_ROSTER_MONTH ? "Bonus od wyniku auta Rafała" : "Prowizja od kwoty na czysto"}
+          description={miesiac >= NEW_ROSTER_MONTH ? "Od dodatniego wyniku auta po kosztach i podatkach, bez zleceń Rafała objętych już prowizją." : "Liczona od końcowego wyniku po kosztach i podatkach zgodnie z rozpisaniem."}
         >
           <RateInput
             label="Stawka"

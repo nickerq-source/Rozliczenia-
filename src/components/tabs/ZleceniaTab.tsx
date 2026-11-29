@@ -278,7 +278,7 @@ export function ZleceniaTab({
             label={`${procent(rozliczenie.ustawienia.prowizjaZlecenProcent)}% z netto zleceń (${formatZl(rozliczenie.zleceniaNettoRazem)})${rozliczenie.ustawienia.liczProwizjeZlecen ? "" : " — wyłączone"}`}
             value={rozliczenie.prowizja12}
           />
-          <LogistykProwizja5Breakdown rozliczenie={rozliczenie} />
+          <LogistykProwizja5Breakdown rozliczenie={rozliczenie} details={rozliczenie.rafalProfit} />
           <Wiersz
             label={`Za auta (${cars.length} × ${formatZl(rozliczenie.ustawienia.bonusZaAuto)})${rozliczenie.ustawienia.liczBonusZaAuta ? "" : " — wyłączone"}`}
             value={rozliczenie.autaBonus}

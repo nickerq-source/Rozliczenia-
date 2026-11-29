@@ -9,7 +9,8 @@ import {
 } from "./types";
 import { podatkiMiesiaca } from "./tax";
 import { fleetDriverKey } from "./driver-identity";
-import { logisticsCars, orderForPeriod, ZENIA } from "./logistyk-auta";
+import { logisticsCars, NEW_ROSTER_MONTH, orderForPeriod, RAFAL, ZENIA } from "./logistyk-auta";
+import { rafalProfitForLogistics } from "./logistyk-rafal";
 import { MIESIACE_ZAKRESU, ROK } from "./dates";
 import { parseNum } from "./business-logic";
 import { calculateLogisticsProfitShare } from "./logistyk-calculation";
@@ -36,7 +37,7 @@ export interface LogistykAutoRozliczenie {
   zleceniaNetto: number;
   prowizja12: number; // prowizja z netto tego auta według ustawionej stawki
   bonus: number; // ustawiony bonus za auto
-  prowizja5: number; // prowizja z na-czysto — tylko auto kierowcy (Żenia), 0 dla adminów
+  prowizja5: number; // historycznie przy Żeni; od grudnia tylko auto Rafała
   lacznie: number; // łącznie za to auto
   automatyczne: boolean; // true dla Żeni (z faktur) = kierowca
 }
@@ -55,13 +56,15 @@ export interface RozliczenieLogistyka {
   prowizja12: number;
   naCzysto: number; // końcowa gotówka po wszystkich kosztach i podatkach
   zleceniaZeniOdjeteOdPodstawy: number;
-  podstawa5: number; // na czysto MINUS netto zleceń Żeni objętych już prowizją od zleceń
+  zleceniaRafalaOdjeteOdPodstawy?: number;
+  rafalProfit?: ReturnType<typeof rafalProfitForLogistics>; // Admin only: never send costs/payroll to the logistics role.
+  podstawa5: number;
   prowizja5: number;
   autaBonus: number; // 600
   razem: number;
 }
 
-export type LogisticsProfit = Pick<RozliczenieLogistyka, "naCzysto" | "zleceniaZeniOdjeteOdPodstawy" | "podstawa5" | "prowizja5">;
+export type LogisticsProfit = Pick<RozliczenieLogistyka, "naCzysto" | "zleceniaZeniOdjeteOdPodstawy" | "zleceniaRafalaOdjeteOdPodstawy" | "podstawa5" | "prowizja5">;
 type PublicMonth = Pick<RozliczenieLogistyka, "miesiac" | "ustawienia" | "zleceniaReczneDoRozliczenia" |
   "zleceniaAutomatyczne" | "wykluczoneDodatkiAutomatyczne" | "zleceniaNettoRazem" | "prowizja12" | "autaBonus" | "razem"> & {
   perAuto: (Omit<LogistykAutoRozliczenie, "prowizja5"> & { prowizja5?: number })[];
@@ -97,7 +100,8 @@ export function logisticsStatement(data: WorkspaceData, biezacy = logisticsCurre
       prowizja12: r.prowizja12, autaBonus: r.autaBonus, razem: r.razem,
       perAuto: r.perAuto.map(({ prowizja5, ...auto }) => showProfit ? { ...auto, prowizja5 } : auto),
       ...(showProfit ? { naCzysto: r.naCzysto, podstawa5: r.podstawa5, prowizja5: r.prowizja5,
-        zleceniaZeniOdjeteOdPodstawy: r.zleceniaZeniOdjeteOdPodstawy } : {}),
+        zleceniaZeniOdjeteOdPodstawy: r.zleceniaZeniOdjeteOdPodstawy,
+        ...(r.zleceniaRafalaOdjeteOdPodstawy !== undefined ? { zleceniaRafalaOdjeteOdPodstawy: r.zleceniaRafalaOdjeteOdPodstawy } : {}) } : {}),
     });
   }
   return { miesiace, biezacy, razemOkres, prognozaRoczna };
@@ -145,20 +149,21 @@ export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): Rozli
     + zeniNetto
   );
 
-  // Kwota „na czysto" musi odpowiadać końcowemu wynikowi widocznemu w panelu,
-  // czyli uwzględniać również VAT. Odejmujemy tylko zlecenia Żeni, bo to one są
-  // częścią faktur budujących ten wynik i jednocześnie dostały prowizję od zleceń.
-  const naCzysto = podatkiMiesiaca(data, miesiac).cashflowPoPodatkach;
+  const tax = podatkiMiesiaca(data, miesiac);
   const prowizjaZlecenRate = ustawienia.liczProwizjeZlecen
     ? ustawienia.prowizjaZlecenProcent / 100
     : 0;
-  const zleceniaZeniOdjeteOdPodstawy = prowizjaZlecenRate > 0 ? zeniNetto : 0;
+  const rafalOnly = miesiac >= NEW_ROSTER_MONTH;
+  const rafalProfit = rafalOnly ? rafalProfitForLogistics(data, miesiac, tax,
+    prowizjaZlecenRate > 0 ? [...automatyczne, ...reczneDoRozliczenia] : []) : undefined;
+  const naCzysto = rafalProfit?.afterTax ?? tax.cashflowPoPodatkach;
+  const zleceniaZeniOdjeteOdPodstawy = !rafalOnly && prowizjaZlecenRate > 0 ? zeniNetto : 0;
   const prowizjaNaCzystoRate = ustawienia.liczProwizjeNaCzysto
     ? ustawienia.prowizjaNaCzystoProcent / 100
     : 0;
   const { base: podstawa5, commission: prowizja5 } = calculateLogisticsProfitShare(
     naCzysto,
-    zleceniaZeniOdjeteOdPodstawy,
+    rafalProfit?.ordersNet ?? zleceniaZeniOdjeteOdPodstawy,
     prowizjaNaCzystoRate
   );
 
@@ -178,7 +183,7 @@ export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): Rozli
       liczba = reczneAuta.length + zeniLiczba;
     }
     const prowizja12Auto = r2(netto * prowizjaZlecenRate);
-    const prowizja5Auto = jestAutoZeni ? prowizja5 : 0;
+    const prowizja5Auto = (rafalOnly ? auto.plate === RAFAL.plate : jestAutoZeni) ? prowizja5 : 0;
     return {
       plate: auto.plate,
       kierowca: auto.kierowca,
@@ -209,6 +214,7 @@ export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): Rozli
     prowizja12,
     naCzysto,
     zleceniaZeniOdjeteOdPodstawy,
+    ...(rafalProfit ? { rafalProfit, zleceniaRafalaOdjeteOdPodstawy: rafalProfit.ordersNet } : {}),
     podstawa5,
     prowizja5,
     autaBonus,

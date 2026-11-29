@@ -309,6 +309,20 @@ function podstawyMiesiaca(m: MiesiącId, dane: DaneMiesiaca, u: UstawieniaPodatk
   };
 }
 
+/** Evaluate one month from an unchanged opening balance (also used for driver attribution). */
+export function settleMonthTaxes(
+  p: Pick<ReturnType<typeof podstawyMiesiaca>, "dochod" | "aktywny" | "vatNalezny" | "vatNaliczony">,
+  opening: Pick<PodatkiMiesiaca, "dochodYtdPrzed" | "pitZaplaconyPrzed" | "vatNadwyzkaZPoprzednich">,
+  manualRatePercent: number | null | undefined, settings: UstawieniaPodatkowe
+) {
+  const dochodYtd = round2(opening.dochodYtdPrzed + p.dochod);
+  const resolvedIncomeTax = resolveMonthlyIncomeTax({ taxableIncome: p.dochod, manualRatePercent,
+    automaticCumulativeTax: pitYtd(Math.max(0, dochodYtd), settings), previouslyCalculatedTax: opening.pitZaplaconyPrzed });
+  const zdrowotna = p.aktywny ? zdrowotnaMiesiaca(p.dochod, settings) : 0;
+  const vatSettlement = calculateVatSettlement({ outputVat: p.vatNalezny, deductibleInputVat: p.vatNaliczony, previousCarry: opening.vatNadwyzkaZPoprzednich });
+  return { dochodYtd, resolvedIncomeTax, zdrowotna, vatSettlement };
+}
+
 /**
  * Liczy podatek dochodowy wszystkich miesięcy narastająco (YTD).
  * pitMiesiac = max(0, pitYtd − pit zapłacony za poprzednie miesiące).
@@ -326,24 +340,13 @@ export function podatkiRoku(data: WorkspaceData): PodatkiMiesiaca[] {
 
     const dochodYtdPrzed = dochodYtd;
     const pitZaplaconyPrzed = pitZaplaconyYtd;
-    dochodYtd = round2(dochodYtd + p.dochod);
-    const automatycznyPitNarastajaco = pitYtd(Math.max(0, dochodYtd), u);
-    const resolvedIncomeTax = resolveMonthlyIncomeTax({
-      taxableIncome: p.dochod,
-      manualRatePercent: dane.podatekDochodowyStawkaMiesieczna,
-      automaticCumulativeTax: automatycznyPitNarastajaco,
-      previouslyCalculatedTax: pitZaplaconyYtd,
-    });
+    const settled = settleMonthTaxes(p, { dochodYtdPrzed, pitZaplaconyPrzed, vatNadwyzkaZPoprzednich: vatNadwyzkaDoPrzeniesienia }, dane.podatekDochodowyStawkaMiesieczna, u);
+    const { resolvedIncomeTax, zdrowotna, vatSettlement } = settled;
+    dochodYtd = settled.dochodYtd;
     const pitMiesiac = resolvedIncomeTax.currentMonthTax;
     const pitNarastajaco = resolvedIncomeTax.cumulativeTax;
     pitZaplaconyYtd = round2(pitZaplaconyYtd + pitMiesiac);
 
-    const zdrowotna = p.aktywny ? zdrowotnaMiesiaca(p.dochod, u) : 0;
-    const vatSettlement = calculateVatSettlement({
-      outputVat: p.vatNalezny,
-      deductibleInputVat: p.vatNaliczony,
-      previousCarry: vatNadwyzkaDoPrzeniesienia,
-    });
     const vatSaldoMiesiaca = vatSettlement.currentBalance;
     const vatNadwyzkaZPoprzednich = vatSettlement.previousCarry;
     const vatDoZaplaty = vatSettlement.payableOrCarry;
