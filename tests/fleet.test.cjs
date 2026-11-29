@@ -316,12 +316,14 @@ test("stale revision and write race return 409; DB failure is not reported as sa
 
 test("legacy workspace saves preserve Rafal payroll and undo history; require current revision", async () => {
   const current = apply(fixture(), { kind: "day", month: 11, day });
+  current.ownerTransfers = { 11: [{ id: "transfer", cents: 100, date: "2026-11-16", recorded: { by: "Admin", at: "2026-11-16T12:00:00Z" } }] };
   const updates = [];
   const q = { select() { return this; }, eq() { return this; }, async single() { return { data: { data: current, updated_at: "2026-11-17T12:00:00Z" } }; }, update(value) { updates.push(value); return this; }, async maybeSingle() { return { data: { updated_at: "2026-11-17T12:00:01Z" } }; } };
   const imports = {
     "next/server": { NextResponse: { json(body, opts) { return { body, status: opts?.status ?? 200 }; } } },
     "@/lib/supabase-server": { getSessionProfile: async () => ({ role: "admin", workspace_id: "own" }), getServerSupabase: async () => ({ from: () => q }) },
     "@/lib/recalculate-fuel-chain": require("../src/lib/recalculate-fuel-chain.ts"),
+    "@/lib/owner-transfers": require("../src/lib/owner-transfers.ts"),
   };
   const code = ts.transpileModule(fs.readFileSync("src/app/api/workspace/[token]/route.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const loaded = { exports: {} };
@@ -333,6 +335,7 @@ test("legacy workspace saves preserve Rafal payroll and undo history; require cu
   assert.equal((await loaded.exports.PUT({ json: async () => body, headers: { get: () => "2026-11-17T12:00:00Z" } }, params)).status, 200);
   assert.deepEqual(updates[0].data.miesiace[11].rafal, current.miesiace[11].rafal);
   assert.deepEqual(updates[0].data.fleetHistory, current.fleetHistory);
+  assert.deepEqual(updates[0].data.ownerTransfers, current.ownerTransfers);
   assert.equal(updates[0].data.miesiace[11].inneKoszty.at(-1).id, "new-cost");
 });
 

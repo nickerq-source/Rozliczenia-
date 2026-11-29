@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSupabase, getSessionProfile } from "@/lib/supabase-server";
 import { recalculateWorkspaceFuelChains } from "@/lib/recalculate-fuel-chain";
 import type { WorkspaceData } from "@/lib/types";
+import { preserveOwnerTransfers } from "@/lib/owner-transfers";
 
 export const runtime = "nodejs";
 
@@ -11,6 +12,9 @@ type Params = { params: Promise<{ token: string }> };
 
 export async function GET(_req: NextRequest, { params }: Params) {
   const { token } = await params;
+  const profile = await getSessionProfile();
+  if (!profile) return NextResponse.json({ error: "Brak sesji" }, { status: 401 });
+  if (profile.role !== "admin" || profile.workspace_id !== token) return NextResponse.json({ error: "Brak dostępu" }, { status: 403 });
   const supabase = await getServerSupabase();
 
   const { data, error } = await supabase
@@ -50,7 +54,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
       body.miesiace[m]!.rafal = month.rafal;
     }
   }
-  const recalculated = recalculateWorkspaceFuelChains(body).data;
+  const recalculated = recalculateWorkspaceFuelChains(preserveOwnerTransfers(current.data, body)).data;
   const updatedAt = new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString();
 
   const { data: saved, error } = await supabase

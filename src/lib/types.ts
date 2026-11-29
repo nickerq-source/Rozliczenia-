@@ -521,7 +521,16 @@ export interface PodatekMiesiacaOplacony {
   oplaconoBy?: string;
 }
 
+export interface OwnerTransfer {
+  id: string;
+  cents: number;
+  date: string;
+  recorded: { at: string; by: string };
+  reversed?: { at: string; by: string };
+}
+
 export interface WorkspaceData {
+  ownerTransfers?: Partial<Record<MiesiącId, OwnerTransfer[]>>;
   fleetHistory?: FleetHistoryEntry[];
   miesiace: Partial<Record<MiesiącId, DaneMiesiaca>>;
   notatki?: Notatka[];

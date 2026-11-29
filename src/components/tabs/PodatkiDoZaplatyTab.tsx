@@ -1,15 +1,16 @@
 "use client";
 
-// Osobne okno „Podatki do zapłaty" (tylko admin). Prosto: miesiąc + jedna
-// finalna kwota (VAT + PIT właściciela + zdrowotna właściciela + podatek,
-// zdrowotna i ZUS pracownika) + znacznik „opłacone" per miesiąc. Ręczny ślad,
-// NIE zmienia żadnych wyliczeń.
+// The legacy tax-payment marker and transfers to the owner describe separate events.
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import type { OwnerTransferCommand } from "@/lib/owner-transfers";
+import { TransportTaxPanel } from "../admin/TransportTaxPanel";
 import { WorkspaceData, MiesiącId } from "@/lib/types";
-import { getUstawienia, podatkiRoku } from "@/lib/tax";
+import { getUstawienia } from "@/lib/tax";
 import { domyslneDaneMiesiaca, formatZl, obliczWynikMiesiaca } from "@/lib/business-logic";
-import { companyTaxLiabilities } from "@/lib/company-settlement";
+import { companyTaxLiabilities, type CompanyPeriod } from "@/lib/company-settlement";
+import { sumMoney } from "@/lib/invoice-settlement";
+import { CompanyForecast } from "../admin/CompanyForecast";
 import { CompanyTaxSummary } from "../admin/CompanyTaxSummary";
 import { POLSKIE_MIESIACE } from "@/lib/dates";
 import { Card, CardTitle } from "../ui/Card";
@@ -21,15 +22,19 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 export function PodatkiDoZaplatyTab({
   data,
   onToggle,
-  miesiac,
+  period,
+  saveTransfer, busy,
 }: {
   data: WorkspaceData;
-  miesiac: MiesiącId;
+  period: CompanyPeriod;
+  saveTransfer: (command: OwnerTransferCommand) => Promise<boolean>;
+  busy: boolean;
   onToggle: (miesiac: MiesiącId, oplacono: boolean) => void;
 }) {
-  const podatki = useMemo(() => podatkiRoku(data), [data]);
-  const wybrany = podatki.find(p => p.miesiac === miesiac)!;
-  const wynik = obliczWynikMiesiaca(miesiac, data.miesiace[miesiac] ?? domyslneDaneMiesiaca(miesiac), getUstawienia(data));
+  const { months: podatki, through: miesiac } = period;
+  const [legacy, setLegacy] = useState(false);
+  const wybrany = podatki.at(-1)!;
+  const wynik = obliczWynikMiesiaca(miesiac, data.miesiace[miesiac] ?? domyslneDaneMiesiaca(miesiac), getUstawienia(data), data.miesiace);
   const wiersze = useMemo(() => {
     return podatki
       .map((p) => {
@@ -49,18 +54,25 @@ export function PodatkiDoZaplatyTab({
       .filter((w) => w.razem > 0 || w.nadwyzkaVatDalej > 0 || w.uzytaNadwyzka > 0);
   }, [data, podatki]);
 
-  const sumaWszystko = r2(wiersze.reduce((s, w) => s + w.razem, 0));
-  const sumaOplacone = r2(wiersze.filter((w) => w.oplacono).reduce((s, w) => s + w.razem, 0));
+  const sumaWszystko = period.totals.liabilities;
+  const sumaOplacone = sumMoney(wiersze.filter(w => w.oplacono).map(w => w.razem));
   const sumaDoZaplaty = r2(sumaWszystko - sumaOplacone);
 
   return (
     <div className="space-y-4">
+    <div role="group" aria-label="Widok podatków" className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-surface p-1">
+      {([false, true] as const).map(previous => <button type="button" key={String(previous)} aria-pressed={legacy === previous}
+        onClick={() => setLegacy(previous)} className={cn("min-h-10 rounded-md px-2 text-sm font-semibold", legacy === previous ? "bg-surface2 text-amber-brand" : "text-dim")}>
+        {previous ? "Poprzedni widok" : "Rozliczenie transportu"}</button>)}
+    </div>
+    {!legacy ? <TransportTaxPanel key={miesiac} tax={wybrany} result={wynik} entries={data.ownerTransfers?.[miesiac]}
+      busy={busy} save={saveTransfer} legacyPaid={!!data.podatkiOplacone?.[miesiac]?.oplacono} /> : <>
     <CompanyTaxSummary tax={wybrany} result={wynik} />
     <Card>
       <div className="mb-3 flex items-start gap-2">
         <IconMoneybag size={18} className="mt-0.5 text-amber-brand" />
         <div className="min-w-0 flex-1">
-          <CardTitle className="mb-1">Podatki i składki · rozliczenia miesięcy</CardTitle>
+          <CardTitle className="mb-1">Podatki i składki · {period.label}</CardTitle>
           <p className="text-[11px] text-dim">
             Kwoty dla całej firmy: VAT, dochodowy i rezerwa na zdrowotną właściciela oraz
             zobowiązania Żeni i Rafała. Nadwyżka VAT pomniejsza kolejne rozliczenia.
@@ -146,6 +158,8 @@ export function PodatkiDoZaplatyTab({
         </div>
       )}
     </Card>
+    <CompanyForecast period={period} />
+    </>}
     </div>
   );
 }

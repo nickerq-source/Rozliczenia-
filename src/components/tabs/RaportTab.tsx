@@ -12,7 +12,6 @@ import {
 import {
   formatRangeLabel,
   POLSKIE_MIESIACE,
-  MIESIACE_ZAKRESU,
 } from "@/lib/dates";
 import { normalizeMonthInvoices } from "@/lib/invoice-weeks";
 import { Card } from "../ui/Card";
@@ -25,13 +24,17 @@ import {
   IconMoneybag,
   IconAlertTriangle,
 } from "../ui/icons";
-import { podatkiRoku, kosztyWgKategorii, getUstawienia } from "@/lib/tax";
+import { kosztyWgKategorii, getUstawienia } from "@/lib/tax";
+import type { CompanyPeriod } from "@/lib/company-settlement";
+import { CompanyForecast } from "../admin/CompanyForecast";
 import { cn } from "@/lib/utils";
 import { Rozliczenie5050Panel } from "../Rozliczenie5050Panel";
+import { sumMoney } from "@/lib/invoice-settlement";
 import { calculateInvoiceAmounts } from "@/lib/invoice-amounts";
 
 interface Props {
   data: WorkspaceData;
+  period: CompanyPeriod;
 }
 
 interface RankRow {
@@ -75,12 +78,11 @@ function StatPill({ icon, label, value }: { icon: ReactNode; label: string; valu
   );
 }
 
-export function RaportTab({ data }: Props) {
+export function RaportTab({ data, period }: Props) {
   const [najlepszePierwsze, setNajlepszePierwsze] = useState(true);
 
-  // Podatki narastająco + koszty wg kategorii (cały rok)
-  const podatki = useMemo(() => podatkiRoku(data), [data]);
-  const kategorie = useMemo(() => kosztyWgKategorii(data), [data]);
+  const podatki = period.months;
+  const kategorie = useMemo(() => kosztyWgKategorii(data, period.through), [data, period.through]);
   const ustawienia = useMemo(() => getUstawienia(data), [data]);
   const podatkiSuma = useMemo(() => {
     const aktywne = podatki.filter((p) => p.aktywny);
@@ -93,7 +95,7 @@ export function RaportTab({ data }: Props) {
       vatNadwyzkaKoncowa:
         podatki[podatki.length - 1]?.vatNadwyzkaDoPrzeniesienia ?? 0,
       kosztyPodatkowe: aktywne.reduce((s, p) => s + p.kosztyPodatkowe, 0),
-      pit: aktywne.reduce((s, p) => s + p.pitMiesiac, 0),
+      pit: period.totals.incomeTax,
       zdrowotna: aktywne.reduce((s, p) => s + p.zdrowotna, 0),
       podatekPracownika: aktywne.reduce((s, p) => s + p.podatekDochodowyPracownika, 0),
       zdrowotnaPracownika: aktywne.reduce((s, p) => s + p.skladkaZdrowotnaPracownika, 0),
@@ -101,12 +103,12 @@ export function RaportTab({ data }: Props) {
       obciazeniaPracownika: aktywne.reduce((s, p) => s + p.obciazeniaPracownika, 0),
       rafal: aktywne.reduce((s, p) => ({ payout: s.payout + p.rafal.payout, charges: s.charges + p.rafal.charges, taxCost: s.taxCost + p.rafal.taxCost, incomplete: s.incomplete || p.rafal.incomplete }), { payout: 0, charges: 0, taxCost: 0, incomplete: false }),
       zyskPo: aktywne.reduce((s, p) => s + p.zyskPoPodatkach, 0),
-      cashflow: aktywne.reduce((s, p) => s + p.cashflowPoPodatkach, 0),
+      cashflow: period.totals.finalCash,
       dochodYtd: podatki[podatki.length - 1]?.dochodYtd ?? 0,
       pitYtd: podatki[podatki.length - 1]?.pitYtd ?? 0,
       aktywneMiesiace: aktywne,
     };
-  }, [podatki]);
+  }, [podatki, period.totals]);
 
   const raport = useMemo(() => {
     const u = getUstawienia(data);
@@ -125,16 +127,12 @@ export function RaportTab({ data }: Props) {
     }[] = [];
     const ranking: RankRow[] = [];
 
-    for (const m of MIESIACE_ZAKRESU) {
+    for (const tax of podatki) {
+      const m = tax.miesiac;
       const dane = data.miesiace[m] ?? domyslneDaneMiesiaca(m);
-      const wynik = obliczWynikMiesiaca(m, dane, u);
+      const wynik = obliczWynikMiesiaca(m, dane, u, data.miesiace);
 
-      const aktywny =
-        wynik.przychod > 0 ||
-        wynik.wynagrodzeniePracownika > 0 ||
-        wynik.paliwo > 0 ||
-        wynik.inne > 0 ||
-        wynik.leasing > 0 || wynik.rafal.total > 0;
+      const aktywny = tax.aktywny;
 
       if (aktywny) {
         aktywne++;
@@ -148,9 +146,9 @@ export function RaportTab({ data }: Props) {
         obciazeniaPrac += wynik.obciazeniaPracownika;
         // Rozbicie pensji na oficjalną (do podatku) i nieoficjalną (gotówka)
         if (u.pracownikOficjalnyEnabled && wynik.wynagrodzeniePracownika > 0) {
-          const brutto = Math.min(u.pracownikBruttoMies, wynik.wynagrodzeniePracownika);
+          const brutto = tax.wynagrodzeniePodatkowe - tax.obciazeniaPracownika;
           oficjalnyBrutto += brutto;
-          nieoficjalne += wynik.wynagrodzeniePracownika - brutto;
+          nieoficjalne += Math.max(0, wynik.wynagrodzeniePracownika - brutto);
         }
         paliwo += wynik.paliwo;
         inne += wynik.inne;
@@ -201,7 +199,7 @@ export function RaportTab({ data }: Props) {
       paliwo, inne, leasing, zysk,
       aktywne, kmTotal, kolkaTotal, miesieczne, sortedDesc,
     };
-  }, [data]);
+  }, [data, podatki]);
 
   const zyskDodatni = podatkiSuma.cashflow >= 0;
   const wyswietlane = najlepszePierwsze
@@ -241,7 +239,7 @@ export function RaportTab({ data }: Props) {
       <Card>
         <div className="flex items-center gap-2 mb-4">
           <IconChartBar size={20} className="text-amber-brand" />
-          <h2 className="text-lg font-bold text-white">Rok 2026 — Podsumowanie</h2>
+          <h2 className="text-lg font-bold text-white">Raport · {period.label}</h2>
         </div>
 
         <Row label="Przychód brutto łącznie (faktury)" value={raport.przychod} />
@@ -258,6 +256,7 @@ export function RaportTab({ data }: Props) {
               : undefined
           }
         />
+        <Row label="Wypłaty kierowców razem" value={sumMoney([raport.wynagrodzenie, podatkiSuma.rafal.payout])} />
         <Row label="Podatek dochodowy pracownika" value={raport.podatekPrac} />
         {podatkiSuma.rafal.payout > 0 && <Row label="Rafał · wynagrodzenie netto" value={podatkiSuma.rafal.payout} />}
         {podatkiSuma.rafal.charges > 0 && <Row label="Rafał · zobowiązania z umowy" value={podatkiSuma.rafal.charges} />}
@@ -276,7 +275,8 @@ export function RaportTab({ data }: Props) {
           note={raport.aktywne > 0 ? `(${raport.aktywne} mies.)` : undefined}
         />
 
-        <Row label="Wynik gotówkowy przed podatkami (rok)" value={raport.zysk} />
+        <Row label="Razem koszty operacyjne" value={sumMoney(raport.miesieczne.map(m => m.koszty))} />
+        <Row label="Wynik gotówkowy przed podatkami w okresie" value={raport.zysk} />
         <div
           className="flex items-center gap-3 rounded-2xl px-4 py-4 mt-4"
           style={{ background: zyskDodatni ? "var(--green-bg)" : "var(--red-bg)" }}
@@ -297,6 +297,7 @@ export function RaportTab({ data }: Props) {
           </span>
         </div>
       </Card>
+      <CompanyForecast period={period} />
 
       {/* Pill-statystyki */}
       <div className="flex flex-wrap gap-2">
@@ -359,7 +360,7 @@ export function RaportTab({ data }: Props) {
         <div className="flex items-center gap-2 mb-1">
           <IconMoneybag size={18} className="text-amber-brand" />
           <h3 className="text-sm font-bold uppercase tracking-wider text-dim">
-            Podatki — szacunek (rok)
+            Podatki i składki · {period.label}
           </h3>
         </div>
         <p className="text-[11px] text-dim/60 mb-3">
@@ -397,10 +398,10 @@ export function RaportTab({ data }: Props) {
         <Row label="Koszty uznane do podatku dochodowego" value={podatkiSuma.kosztyPodatkowe} />
         {podatkiSuma.rafal.taxCost > 0 && <Row label="W tym Rafał · koszt umowy" value={podatkiSuma.rafal.taxCost} />}
         <Row
-          label={podatkiSuma.dochodYtd >= 0 ? "Łączny wynik podatkowy w okresie czerwiec–grudzień" : "Niewykorzystana strata z okresu czerwiec–grudzień"}
+          label={podatkiSuma.dochodYtd >= 0 ? "Łączny wynik podatkowy za wybrany okres" : "Niewykorzystana strata na koniec okresu"}
           value={Math.abs(podatkiSuma.dochodYtd)}
         />
-        <Row label="Podatek dochodowy wyliczony za okres czerwiec–grudzień" value={podatkiSuma.pitYtd} />
+        <Row label="Podatek dochodowy wyliczony narastająco" value={podatkiSuma.pitYtd} />
         <Row label="Podatek dochodowy do zapłaty łącznie" value={podatkiSuma.pit} />
 
         <p className="text-xs font-bold uppercase tracking-wider text-amber-brand mb-1 mt-4">Zdrowotna właściciela — rezerwa</p>
@@ -414,11 +415,11 @@ export function RaportTab({ data }: Props) {
         {/* Łączne podatki i składki za okres (VAT do zapłaty nigdy ujemny) */}
         {(() => {
           const vatOkres = podatkiSuma.vatDoZaplaty;
-          const total = Math.round((vatOkres + podatkiSuma.pit + podatkiSuma.zdrowotna + podatkiSuma.obciazeniaPracownika + podatkiSuma.rafal.charges) * 100) / 100;
+          const total = period.totals.liabilities;
           return (
             <div className="mt-4 rounded-2xl border border-amber-brand/40 bg-amber-brand/10 p-3">
               <p className="mb-1 text-xs font-bold uppercase tracking-wider text-amber-brand">
-                Łączne podatki i składki — Czerwiec–Grudzień 2026
+                Łączne podatki i składki · {period.label}
               </p>
               <Row label="VAT do zapłaty łącznie" value={vatOkres} />
               <Row label="Podatek dochodowy do zapłaty łącznie" value={podatkiSuma.pit} />
@@ -429,7 +430,7 @@ export function RaportTab({ data }: Props) {
               {podatkiSuma.rafal.charges > 0 && <Row label="Rafał · zobowiązania z umowy" value={podatkiSuma.rafal.charges} />}
               <Row label="RAZEM PODATKI I SKŁADKI ZA OKRES" value={total} valueClass="text-amber-brand" />
               <p className="mt-2 text-[11px] text-dim/70">
-                Wyliczenie obejmuje okres Czerwiec–Grudzień 2026. Wyliczenia są szacunkowe — ostateczne rozliczenie potwierdza księgowa.
+                Wyliczenia są szacunkowe. Ostateczne rozliczenie potwierdza księgowa.
               </p>
             </div>
           );
@@ -631,6 +632,9 @@ export function RaportTab({ data }: Props) {
       <Rozliczenie5050Panel
         ustawienia={ustawienia}
         wszystkieMiesiace={data.miesiace}
+        miesiac={period.through}
+        dane={data.miesiace[period.through]}
+        koniecOkresu={period.through}
         domyslnyZakres="okres"
         tytul="Rozliczenie 50/50 (Artur / Damian)"
       />

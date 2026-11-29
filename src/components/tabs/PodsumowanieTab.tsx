@@ -38,6 +38,7 @@ import {
   IconAlertTriangle,
 } from "../ui/icons";
 import { cn } from "@/lib/utils";
+import { companyTaxLiabilities, cumulativeStatementRows, type CompanyPeriod } from "@/lib/company-settlement";
 import { sumMoney } from "@/lib/invoice-settlement";
 
 function Row({
@@ -63,6 +64,7 @@ function Row({
 }
 
 interface PodsumowanieProps {
+  months?: Partial<Record<number, DaneMiesiaca>>;
   scope?: "company" | "payroll";
   miesiac: MiesiącId;
   dane: DaneMiesiaca;
@@ -72,6 +74,7 @@ interface PodsumowanieProps {
   isAdmin?: boolean;
   // Szacunek podatkowy miesiąca (tylko admin)
   podatki?: PodatkiMiesiaca;
+  period?: CompanyPeriod;
   taxForm?: "skala" | "liniowy";
   ustawienia?: UstawieniaPodatkowe;
 }
@@ -119,11 +122,13 @@ export function PodsumowanieTab({
   onUpdate,
   isAdmin = false,
   podatki,
+  period,
   taxForm = "skala",
   ustawienia,
   scope,
+  months,
 }: PodsumowanieProps) {
-  const wynik = useMemo(() => obliczWynikMiesiaca(miesiac, dane, ustawienia), [miesiac, dane, ustawienia]);
+  const wynik = useMemo(() => obliczWynikMiesiaca(miesiac, dane, ustawienia, months), [miesiac, dane, ustawienia, months]);
   const zyskDodatni = wynik.zysk >= 0;
   const taxFreeAmountForModule = ustawienia
     ? efektywnaKwotaWolna(ustawienia)
@@ -273,6 +278,21 @@ export function PodsumowanieTab({
         });
       }
     }
+    const payroll = wynik.rafal.payroll;
+    if (payroll) {
+      for (const [typ, nazwa, amount] of [
+        ["wynagrodzenie", "Rafał · umowa o pracę brutto", payroll.gross],
+        ["zus_pracodawcy", "Rafał · składki pracodawcy", payroll.employerContributions],
+      ] as const) {
+        if (!amount) continue;
+        dodatkowe.push({
+          data: "", typ, nazwa, kategoria: "koszt zatrudnienia", statusDokumentu: "lista płac",
+          rozliczanyPodatkowo: payroll.deductibleThisMonth ? "tak" : "nie", zalaczniki: 0,
+          kwotaBrutto: amount, netto: amount, vat: 0, vatDoOdliczenia: 0,
+          kosztPodatkowy: payroll.deductibleThisMonth ? amount : 0,
+        });
+      }
+    }
     const leasingLegacy = obliczLeasingLegacy(dane);
     if (wynik.leasing > 0 && leasingLegacy > 0) {
       dodatkowe.push({
@@ -298,6 +318,27 @@ export function PodsumowanieTab({
     () => kosztyEksport.filter((k) => k.statusDokumentu === "brak dokumentu"),
     [kosztyEksport]
   );
+
+  const exportSummary: [string, number][] = [
+    ["Przychód brutto", wynik.przychod],
+    ["Wypłaty kierowców razem", sumMoney([wynik.wynagrodzenieDoWyplaty, wynik.rafal.payout])],
+    ["Paliwo brutto", wynik.paliwo], ["Inne koszty brutto", wynik.inne], ["Leasing brutto", wynik.leasing],
+    ["Razem koszty operacyjne", wynik.kosztyOperacyjne],
+    ["Wynik gotówkowy przed podatkami", wynik.zysk],
+    ["Koszty uznane do podatku dochodowego", sumMoney(kosztyEksport.map(k => k.kosztPodatkowy))],
+    ["VAT do zapłaty", Math.max(0, podatki?.vatDoZaplaty ?? 0)],
+    ["Nadwyżka VAT do przeniesienia", podatki?.vatNadwyzkaDoPrzeniesienia ?? 0],
+    ["Podatek dochodowy", podatki?.pitMiesiac ?? 0],
+    ["Rezerwa na zdrowotną właściciela", podatki?.zdrowotna ?? 0],
+    ["Podatek dochodowy pracownika (Żenia)", wynik.podatekDochodowyPracownika],
+    ["Zdrowotna pracownika (Żenia)", wynik.skladkaZdrowotnaPracownika],
+    ["Pozostałe składki ZUS pracownika (Żenia)", wynik.pozostaleSkladkiZusPracownika],
+    ["Rafał · zobowiązania z umowy", wynik.rafal.charges],
+    ["Razem podatki i zobowiązania", podatki ? companyTaxLiabilities(podatki) : 0],
+    ["Realnie zostaje po wszystkich kosztach i podatkach", podatki?.cashflowPoPodatkach ?? wynik.zysk],
+    ["Koszty bez dokumentów", sumMoney(kosztyBezDokumentu.map(k => k.kwotaBrutto))],
+    ...(period ? cumulativeStatementRows(period) : []),
+  ];
 
   function exportCsv() {
     const header = [
@@ -334,15 +375,7 @@ export function PodsumowanieTab({
       ),
       "",
       csvCell("PODSUMOWANIE"),
-      `${csvCell("VAT do zapłaty")};${csvCell(Math.max(0, podatki?.vatDoZaplaty ?? 0))}`,
-      `${csvCell("Nadwyżka VAT do przeniesienia")};${csvCell(podatki?.vatNadwyzkaDoPrzeniesienia ?? 0)}`,
-      `${csvCell("Podatek dochodowy")};${csvCell(podatki?.pitMiesiac ?? 0)}`,
-      `${csvCell("Rezerwa na zdrowotną właściciela")};${csvCell(podatki?.zdrowotna ?? 0)}`,
-      `${csvCell("Realnie zostaje po wszystkich kosztach i podatkach")};${csvCell(podatki?.cashflowPoPodatkach ?? wynik.zysk)}`,
-      `${csvCell("Podatek dochodowy pracownika")};${csvCell(podatki?.podatekDochodowyPracownika ?? 0)}`,
-      `${csvCell("Zdrowotna pracownika")};${csvCell(podatki?.skladkaZdrowotnaPracownika ?? 0)}`,
-      `${csvCell("Pozostałe składki ZUS pracownika")};${csvCell(podatki?.pozostaleSkladkiZusPracownika ?? 0)}`,
-      `${csvCell("Koszty bez dokumentów")};${csvCell(kosztyBezDokumentu.reduce((s, k) => s + k.kwotaBrutto, 0))}`,
+      ...exportSummary.map(row => row.map(csvCell).join(";")),
     ];
     downloadText(
       `papitrans-${POLSKIE_MIESIACE[miesiac]}-2026-koszty.csv`,
@@ -368,15 +401,7 @@ export function PodsumowanieTab({
       <br />
       <table>
         <tr><th>Pozycja</th><th>Kwota</th></tr>
-        <tr><td>VAT do zapłaty</td><td>${Math.max(0, podatki?.vatDoZaplaty ?? 0)}</td></tr>
-        <tr><td>Nadwyżka VAT do przeniesienia</td><td>${podatki?.vatNadwyzkaDoPrzeniesienia ?? 0}</td></tr>
-        <tr><td>Podatek dochodowy</td><td>${podatki?.pitMiesiac ?? 0}</td></tr>
-        <tr><td>Rezerwa na zdrowotną właściciela</td><td>${podatki?.zdrowotna ?? 0}</td></tr>
-        <tr><td>Realnie zostaje po wszystkich kosztach i podatkach</td><td>${podatki?.cashflowPoPodatkach ?? wynik.zysk}</td></tr>
-        <tr><td>Podatek dochodowy pracownika</td><td>${podatki?.podatekDochodowyPracownika ?? 0}</td></tr>
-        <tr><td>Zdrowotna pracownika</td><td>${podatki?.skladkaZdrowotnaPracownika ?? 0}</td></tr>
-        <tr><td>Pozostałe składki ZUS pracownika</td><td>${podatki?.pozostaleSkladkiZusPracownika ?? 0}</td></tr>
-        <tr><td>Koszty bez dokumentów</td><td>${kosztyBezDokumentu.reduce((s, k) => s + k.kwotaBrutto, 0)}</td></tr>
+        ${exportSummary.map(([label, value]) => `<tr><td>${htmlEscape(label)}</td><td>${value}</td></tr>`).join("")}
       </table>
       </body></html>
     `;
@@ -388,8 +413,9 @@ export function PodsumowanieTab({
   }
 
   function exportPdf() {
-    const win = window.open("", "_blank", "noopener,noreferrer");
+    const win = window.open("", "_blank");
     if (!win) return;
+    win.opener = null;
     const rows = kosztyEksport
       .map(
         (k) => `<tr><td>${htmlEscape(k.data)}</td><td>${htmlEscape(k.nazwa)}</td><td>${htmlEscape(k.kategoria)}</td><td>${htmlEscape(k.statusDokumentu)}</td><td>${formatZl(k.kwotaBrutto)}</td><td>${formatZl(k.vatDoOdliczenia)}</td><td>${formatZl(k.kosztPodatkowy)}</td></tr>`
@@ -410,17 +436,7 @@ export function PodsumowanieTab({
       </style></head><body>
       <h1>PapiTrans — ${POLSKIE_MIESIACE[miesiac]} 2026</h1>
       <div class="grid">
-        <div class="box">Przychód brutto: <b>${formatZl(wynik.przychod)}</b></div>
-        <div class="box">Koszty (do księgowości): <b>${formatZl(kosztyEksport.reduce((s, k) => s + k.kwotaBrutto, 0))}</b></div>
-        <div class="box">VAT do zapłaty: <b>${formatZl(Math.max(0, podatki?.vatDoZaplaty ?? 0))}</b></div>
-        <div class="box">Nadwyżka VAT do przeniesienia: <b>${formatZl(podatki?.vatNadwyzkaDoPrzeniesienia ?? 0)}</b></div>
-        <div class="box">Podatek dochodowy: <b>${formatZl(podatki?.pitMiesiac ?? 0)}</b></div>
-        <div class="box">Rezerwa na zdrowotną właściciela: <b>${formatZl(podatki?.zdrowotna ?? 0)}</b></div>
-        <div class="box">Realnie zostaje po wszystkich kosztach i podatkach: <b>${formatZl(podatki?.cashflowPoPodatkach ?? wynik.zysk)}</b></div>
-        <div class="box">Podatek pracownika: <b>${formatZl(podatki?.podatekDochodowyPracownika ?? 0)}</b></div>
-        <div class="box">Zdrowotna pracownika: <b>${formatZl(podatki?.skladkaZdrowotnaPracownika ?? 0)}</b></div>
-        <div class="box">Pozostałe składki ZUS pracownika: <b>${formatZl(podatki?.pozostaleSkladkiZusPracownika ?? 0)}</b></div>
-        <div class="box">Koszty bez dokumentów: <b>${formatZl(kosztyBezDokumentu.reduce((s, k) => s + k.kwotaBrutto, 0))}</b></div>
+        ${exportSummary.map(([label, value]) => `<div class="box">${htmlEscape(label)}: <b>${formatZl(value)}</b></div>`).join("")}
       </div>
       <h2>Koszty</h2>
       <table><thead><tr><th>Data</th><th>Nazwa</th><th>Kategoria</th><th>Dokument</th><th>Brutto</th><th>VAT odlicz.</th><th>Koszt podatkowy</th></tr></thead><tbody>${rows}</tbody></table>
@@ -526,6 +542,7 @@ export function PodsumowanieTab({
           <Row icon={<IconGasStation size={18} />} label="Paliwo" value={wynik.paliwo} />
           <Row icon={<IconPackage size={18} />} label="Inne koszty" value={wynik.inne} />
           <Row icon={<IconCar size={18} />} label="Leasing" value={wynik.leasing} />
+          <Row icon={<IconMoneybag size={18} />} label="Razem koszty operacyjne" value={wynik.kosztyOperacyjne} />
           <p className="mt-1 text-[10px] leading-relaxed text-dim/70">
             VAT jest liczony wyłącznie z dokumentów i zgodnie z ustawionym prawem do odliczenia.
           </p>
@@ -559,7 +576,7 @@ export function PodsumowanieTab({
           <div className="flex items-center gap-2 mb-3">
             <IconMoneybag size={18} className="text-amber-brand" />
             <h3 className="text-sm font-bold uppercase tracking-wider text-dim">
-              Kasa na koniec miesiąca
+              Wynik miesiąca · {POLSKIE_MIESIACE[miesiac]} 2026
             </h3>
           </div>
           <div
@@ -574,8 +591,8 @@ export function PodsumowanieTab({
               Realnie zostaje po wszystkich kosztach i podatkach
             </p>
             <p className="mt-1 text-[10px] leading-relaxed text-dim">
-              Po odjęciu całej wypłaty kierowcy, paliwa, innych kosztów, leasingu,
-              VAT, podatku dochodowego oraz składek właściciela i pracownika.
+              Z wystawionych faktur, po wypłatach obu kierowców, kosztach, podatkach i składkach.
+              To wynik rozliczenia, nie saldo rachunku.
             </p>
             <p
               className={cn(
@@ -586,6 +603,10 @@ export function PodsumowanieTab({
               {formatZl(podatki.cashflowPoPodatkach)}
             </p>
           </div>
+          {period && <dl className="mt-3 border-y border-line py-2">
+            <dt className="text-xs text-dim">Wynik narastająco · {period.label}</dt>
+            <dd className="font-bold tabular-nums">{formatZl(period.totals.finalCash)}</dd>
+          </dl>}
           <div className="mt-3 space-y-1 text-sm">
             <div className="flex justify-between">
               <span className="text-dim">Odłożyć na VAT</span>
@@ -595,6 +616,9 @@ export function PodsumowanieTab({
               <span className="text-dim">Odłożyć na podatek dochodowy</span>
               <span className="tabular-nums text-red-300">{formatZl(podatki.pitMiesiac)}</span>
             </div>
+            {podatki.pitTryb !== "reczna_stawka" && podatki.pitMiesiac > 0 && podatki.dochod <= 0 && (
+              <p className="text-xs text-dim">Wyrównanie podatku narastająco za wcześniejsze miesiące, nie podatek od nowej sprzedaży.</p>
+            )}
             {podatki.pitMiesiac === 0 && wyjasnieniePodatku && (
               <p className="rounded-lg border border-line bg-surface2 px-2.5 py-2 text-[10px] leading-relaxed text-dim">
                 {podatki.pitTryb === "reczna_stawka"

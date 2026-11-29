@@ -1,5 +1,6 @@
 import type { PodatkiMiesiaca } from "./tax";
-import type { WynikMiesiaca } from "./types";
+import type { MiesiącId, WynikMiesiaca } from "./types";
+import { POLSKIE_MIESIACE } from "./dates";
 import { sumMoney } from "./invoice-settlement";
 
 /** Shared by the monthly statement and the annual list of liabilities. VAT carry comes from the tax engine. */
@@ -8,6 +9,36 @@ export function companyTaxLiabilities(tax: PodatkiMiesiaca): number {
     Math.max(0, tax.vatDoZaplaty), tax.pitMiesiac, tax.zdrowotna,
     tax.obciazeniaPracownika, tax.rafal.charges,
   ]);
+}
+
+function sumPeriod(rows: PodatkiMiesiaca[]) {
+  // Sum the posted monthly amounts, not the annual tax recalculated from income.
+  return {
+    incomeTax: sumMoney(rows.map(r => r.pitMiesiac)),
+    liabilities: sumMoney(rows.map(companyTaxLiabilities)),
+    finalCash: sumMoney(rows.map(r => r.cashflowPoPodatkach)),
+  };
+}
+
+export function companyPeriod(year: PodatkiMiesiaca[], through: MiesiącId) {
+  const months = year.filter(r => r.miesiac <= through);
+  const future = year.filter(r => r.miesiac > through);
+  const totals = sumPeriod(months);
+  const forecast = sumPeriod(future);
+  const label = through === 6 ? "Czerwiec 2026" : `Czerwiec – ${POLSKIE_MIESIACE[through]} 2026`;
+  return { through, label, months, future, totals, forecast,
+    projectedYearCash: sumMoney([totals.finalCash, forecast.finalCash]) };
+}
+
+export type CompanyPeriod = ReturnType<typeof companyPeriod>;
+
+export function cumulativeStatementRows(period: CompanyPeriod): [string, number][] {
+  const prefix = `Narastająco (${period.label})`;
+  return [
+    [`${prefix}: podatek dochodowy`, period.totals.incomeTax],
+    [`${prefix}: podatki i składki`, period.totals.liabilities],
+    [`${prefix}: wynik po kosztach i podatkach`, period.totals.finalCash],
+  ];
 }
 
 export function companySettlementTotals(tax: PodatkiMiesiaca, result: WynikMiesiaca) {

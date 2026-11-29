@@ -69,6 +69,7 @@ export function Rozliczenie5050Panel({
   miesiac,
   ustawienia,
   wszystkieMiesiace,
+  koniecOkresu = 12,
   domyslnyZakres = "miesiac",
   tytul = "Rozliczenie 50/50",
 }: {
@@ -76,6 +77,7 @@ export function Rozliczenie5050Panel({
   miesiac?: MiesiącId;
   ustawienia: UstawieniaPodatkowe;
   wszystkieMiesiace?: Partial<Record<MiesiącId, DaneMiesiaca>>;
+  koniecOkresu?: MiesiącId;
   domyslnyZakres?: Zakres;
   tytul?: string;
 }) {
@@ -87,19 +89,19 @@ export function Rozliczenie5050Panel({
 
   const pozycje = useMemo<Pozycja5050[]>(() => {
     if (zakres === "miesiac" || !wszystkieMiesiace) {
-      if (dane && miesiac) return zbierzPozycjeMiesiaca(dane, ustawienia, miesiac);
+      if (miesiac) return dane ? zbierzPozycjeMiesiaca(dane, ustawienia, miesiac) : [];
       if (wszystkieMiesiace) return zbierzPozycje(wszystkieMiesiace, ustawienia, [...MIESIACE_ZAKRESU]);
       return [];
     }
     const zakresM: MiesiącId[] =
       zakres === "okres"
-        ? [...MIESIACE_ZAKRESU]
+        ? MIESIACE_ZAKRESU.filter(m => m <= koniecOkresu)
         : (Object.keys(wszystkieMiesiace)
             .map((k) => Number(k) as MiesiącId)
             .filter((n) => !Number.isNaN(n))
             .sort((a, b) => a - b) as MiesiącId[]);
     return zbierzPozycje(wszystkieMiesiace, ustawienia, zakresM);
-  }, [zakres, wszystkieMiesiace, dane, miesiac, ustawienia]);
+  }, [zakres, wszystkieMiesiace, dane, miesiac, ustawienia, koniecOkresu]);
 
   const saldo = useMemo(() => podsumujSaldo(pozycje), [pozycje]);
 
@@ -115,7 +117,7 @@ export function Rozliczenie5050Panel({
     zakres === "miesiac" && miesiac
       ? `${POLSKIE_MIESIACE[miesiac]} 2026`
       : zakres === "okres"
-      ? "Czerwiec–Grudzień 2026"
+      ? `Czerwiec – ${POLSKIE_MIESIACE[koniecOkresu]} 2026`
       : "Cały okres";
 
   // Wybrany pojedynczy miesiąc zamknięty → pokazujemy snapshot z chwili zamknięcia.
@@ -148,7 +150,7 @@ export function Rozliczenie5050Panel({
                   : "border-line bg-surface2 text-dim hover:text-ink"
               )}
             >
-              {z.label}
+              {z.id === "okres" && koniecOkresu < 12 ? "Narastająco" : z.label}
             </button>
           ))}
         </div>

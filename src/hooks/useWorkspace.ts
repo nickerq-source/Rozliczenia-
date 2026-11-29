@@ -9,6 +9,7 @@ import { domyslneDaneMiesiaca } from "@/lib/business-logic";
 import { MIESIACE_ZAKRESU } from "@/lib/dates";
 import { DEFAULT_FUEL_VEHICLE, recalculateWorkspaceFuelChains } from "@/lib/recalculate-fuel-chain";
 import type { FleetCommand } from "@/lib/fleet-commands";
+import type { OwnerTransferCommand } from "@/lib/owner-transfers";
 
 const DEBOUNCE_MS = 500;
 
@@ -158,7 +159,7 @@ export function useWorkspace(token: string) {
   }, [data, loading, savePending]);
 
   // Both write APIs share one revision and queue. Flush ordinary edits before a payroll command.
-  const saveFleet = useCallback(async (command: FleetCommand): Promise<boolean> => {
+  const saveFleet = useCallback(async (command: FleetCommand | OwnerTransferCommand): Promise<boolean> => {
     if (fleetInFlight.current || loading) return false;
     fleetInFlight.current = true; setFleetBusy(true); setSaveError(""); setSaveStatus("saving");
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -170,7 +171,8 @@ export function useWorkspace(token: string) {
         await persist(snapshot);
       }
       if (!revision.current || conflict.current) throw new Error("Dane zmieniły się. Odśwież panel przed zapisem.");
-      const response = await fetch("/api/admin/fleet", {
+      const transfer = command.kind === "ownerTransfer" || command.kind === "reverseOwnerTransfer";
+      const response = await fetch(transfer ? "/api/admin/owner-transfers" : "/api/admin/fleet", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ revision: revision.current, command }),
       });

@@ -15,7 +15,8 @@ import { ZleceniaTab } from "./tabs/ZleceniaTab";
 import { WiadomosciTab } from "./tabs/WiadomosciTab";
 import { LegendaWyplaty } from "./LegendaWyplaty";
 import { UstawieniaTab } from "./tabs/UstawieniaTab";
-import { getUstawienia, podatkiMiesiaca } from "@/lib/tax";
+import { getUstawienia, podatkiRoku } from "@/lib/tax";
+import { companyPeriod } from "@/lib/company-settlement";
 import { UserNameModal } from "./UserNameModal";
 import { MiesiącId, Saldo5050Snapshot, WpisTankowania } from "@/lib/types";
 import { domyslneDaneMiesiaca, formatZlCaly } from "@/lib/business-logic";
@@ -235,7 +236,9 @@ export function WorkspaceView({ token, initialUserName, isAdmin = false }: Props
 
   const daneMiesiaca = data.miesiace[aktywnyMiesiac] ?? domyslneDaneMiesiaca(aktywnyMiesiac);
   const ustawienia = getUstawienia(data);
-  const podatki = isAdmin ? podatkiMiesiaca(data, aktywnyMiesiac) : undefined;
+  const taxYear = useMemo(() => isAdmin ? podatkiRoku(data) : [], [data, isAdmin]);
+  const period = useMemo(() => companyPeriod(taxYear, aktywnyMiesiac), [taxYear, aktywnyMiesiac]);
+  const podatki = period.months.at(-1);
   const monthLocked = !!daneMiesiaca.zamkniety?.locked;
   const closeChecklist = buildCloseChecklist(daneMiesiaca, aktywnyMiesiac);
   const lockedMonths = MIESIACE_ZAKRESU.filter(
@@ -428,17 +431,19 @@ export function WorkspaceView({ token, initialUserName, isAdmin = false }: Props
               )}
 
               {/* fieldset disabled = wszystkie pola i przyciski readonly */}
-              <fieldset disabled={monthLocked || fleetBusy} className={monthLocked ? "opacity-80" : undefined}>
+              <fieldset disabled={fleetBusy || (monthLocked && aktywnaZakladka !== "podsumowanie")} className={monthLocked ? "opacity-80" : undefined}>
                 <div className="space-y-4">
                   {aktywnaZakladka === "podsumowanie" && (
                     <PodsumowanieTab
+                      months={data.miesiace}
                       scope={useMenu ? "company" : undefined}
                       miesiac={aktywnyMiesiac}
                       dane={daneMiesiaca}
                       token={token}
                       userName={userName ?? ""}
-                      onUpdate={handleUpdateMiesiac}
+                      onUpdate={monthLocked ? undefined : handleUpdateMiesiac}
                       isAdmin={isAdmin}
+                      period={isAdmin ? period : undefined}
                       podatki={podatki}
                       taxForm={ustawienia.taxForm}
                       ustawienia={ustawienia}
@@ -483,9 +488,9 @@ export function WorkspaceView({ token, initialUserName, isAdmin = false }: Props
                 </div>
               </fieldset>
 
-              {aktywnaZakladka === "raport" && <RaportTab data={data} />}
+              {isAdmin && aktywnaZakladka === "raport" && <RaportTab data={data} period={period} />}
               {aktywnaZakladka === "podatki" && isAdmin && (
-                <PodatkiDoZaplatyTab data={data} miesiac={aktywnyMiesiac} onToggle={oznaczPodatekOplacony} />
+                <PodatkiDoZaplatyTab data={data} period={period} onToggle={oznaczPodatekOplacony} saveTransfer={saveFleet} busy={fleetBusy || saveStatus === "conflict"} />
               )}
               {aktywnaZakladka === "wiadomosci" && isAdmin && (
                 <WiadomosciTab

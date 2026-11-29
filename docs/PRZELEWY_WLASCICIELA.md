@@ -1,0 +1,15 @@
+# Podatki: rozliczenie działu transportu
+
+Menu główne → Podatki. Domyślny widok dotyczy działu transportu, nie deklaracji całej firmy. „Poprzedni widok” otwiera dotychczasowe rozliczenie, listę opłaconych podatków i prognozę; zmiana widoku nie zapisuje żadnych danych.
+
+- Naliczenie dla właściciela = VAT do zapłaty po przeniesieniu + rezerwa na dochodowy + dotychczasowa rezerwa na zdrowotną właściciela + zobowiązania obu kierowców. Wspólne źródło to `companyTaxLiabilities`; nie zmieniono stawek, minimalnej zdrowotnej ani podatków Żeni.
+- Wynik z faktur pozostaje wspólnym wynikiem wykorzystywanym w raportach. Od faktur brutto odejmuje się wypłaty, zakupy brutto i pełne naliczenie. Sprzedaż netto jest informacyjna, nie jest drugim przychodem.
+- „Odnotuj przelew” rejestruje wykonaną operację. Nie zleca przelewu w banku. Zarejestrowana kwota zmniejsza wyłącznie saldo do przekazania za wskazany miesiąc. Nadwyżka jest widoczna osobno. Znacznik „opłacono” i znacznik Alior na fakturze nie tworzą wpisów.
+- Wpis oraz jego cofnięcie zapisują autora i czas w historii miesiąca. Uprawnienie administratora i rewizja są sprawdzane po stronie serwera. Potwierdzone przelewy można notować również po zamknięciu miesiąca bez zmiany jego rozliczenia.
+- Format jest dodatkiem do danych workspace, bez migracji tabel. Aby wyłączyć nowy interfejs, wystarczy wrócić do poprzedniego widoku. Nie trzeba usuwać przelewów ani odtwarzać bazy.
+
+## Zmienione pliki
+
+- Panel i nawigacja: `src/components/admin/TransportTaxPanel.tsx`, `src/components/tabs/PodatkiDoZaplatyTab.tsx`, `src/components/WorkspaceView.tsx`.
+- Dane i zapis: `src/lib/types.ts`, `src/lib/owner-transfers.ts`, `src/app/api/admin/owner-transfers/route.ts`, `src/hooks/useWorkspace.ts`, `src/app/api/workspace/[token]/route.ts`.
+- Testy: `tests/owner-transfers.test.cjs`, `scripts/audit-financial-reports.cjs`, `scripts/test-admin-workspace-ui.cjs`.

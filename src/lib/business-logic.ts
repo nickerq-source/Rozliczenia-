@@ -27,12 +27,12 @@ import { sumInvoiceGross } from "./invoice-amounts";
 import { calculateOperatingResult } from "./operating-result";
 import { rafalMonthCost } from "./fleet";
 
-/** Bezpieczne parsowanie liczby — puste lub NaN zwraca 0 */
-export function parseNum(val: string | number | undefined | null): number {
-  if (val === "" || val === null || val === undefined) return 0;
-  const n = typeof val === "number" ? val : parseFloat(String(val).replace(",", "."));
-  return isNaN(n) ? 0 : n;
-}
+import { parseNum } from "./utils";
+export { parseNum } from "./utils";
+import { rozbijWpis } from "./purchase-amounts";
+import { sumMoney } from "./invoice-settlement";
+
+type PayrollMonths = Partial<Record<number, Pick<DaneMiesiaca, "dni">>>;
 
 /** Formatuje kwotę po polsku: 1 234,00 zł */
 export function formatZl(kwota: number): string {
@@ -116,7 +116,8 @@ export function obliczDniowke(
  */
 export function obliczWynagrodzenie(
   miesiac: number,
-  dni: Record<string, DzienKierowcy>
+  dni: Record<string, DzienKierowcy>,
+  months?: PayrollMonths
 ): {
   sumaDniowek: number;
   premia: number;
@@ -133,9 +134,12 @@ export function obliczWynagrodzenie(
   let liczbaSobot = 0;
   const dniowki: Record<string, DniowkaInfo> = {};
 
+  const before = poprzedniDzien(allDays[0]);
+  const previous = months?.[miesiac - 1]?.dni?.[before];
+  const dayContext = previous ? { ...dni, [before]: previous } : dni;
   for (const iso of allDays) {
     const dzien = dni[iso] ?? { data: iso, kolka: 0, szkolenie: 0 };
-    const info = obliczDniowke(iso, dzien, dni, miesiac);
+    const info = obliczDniowke(iso, dzien, dayContext, miesiac);
     dniowki[iso] = info;
     sumaDniowek += info.dniowka;
 
@@ -190,8 +194,8 @@ export function obliczPrzychod(
 
 // ─── KOSZTY ───────────────────────────────────────────────────────────────────
 
-export function obliczKosztPaliwa(tankowanie: DaneMiesiaca["tankowanie"]): number {
-  return tankowanie.reduce((sum, t) => sum + (czyTankowanieWliczane(t) ? parseNum(t.koszt) : 0), 0);
+export function obliczKosztPaliwa(tankowanie: DaneMiesiaca["tankowanie"], u?: UstawieniaPodatkowe): number {
+  return sumMoney(tankowanie.filter(czyTankowanieWliczane).map(t => rozbijWpis(t, u, "paliwo_adblue").brutto));
 }
 
 export function czyTankowanieWliczane(tankowanie: Pick<WpisTankowania, "status" | "includeInReports">): boolean {
@@ -202,13 +206,13 @@ export function czyKosztLeasingu(koszt: Pick<WpisInnegoKosztu, "kategoria">): bo
   return koszt.kategoria === "leasing";
 }
 
-export function obliczInneKoszty(inne: DaneMiesiaca["inneKoszty"]): number {
-  return inne.reduce((sum, t) => sum + (czyKosztLeasingu(t) ? 0 : parseNum(t.koszt)), 0);
+export function obliczInneKoszty(inne: DaneMiesiaca["inneKoszty"], u?: UstawieniaPodatkowe): number {
+  return sumMoney(inne.filter(t => !czyKosztLeasingu(t)).map(t => rozbijWpis(t, u).brutto));
 }
 
-export function obliczKosztLeasingu(daneM: Pick<DaneMiesiaca, "inneKoszty" | "leasing">): number {
+export function obliczKosztLeasingu(daneM: Pick<DaneMiesiaca, "inneKoszty" | "leasing">, u?: UstawieniaPodatkowe): number {
   const wpisyLeasingu = (daneM.inneKoszty ?? []).filter(czyKosztLeasingu);
-  return wpisyLeasingu.reduce((sum, t) => sum + parseNum(t.koszt), obliczLeasingLegacy(daneM));
+  return sumMoney([obliczLeasingLegacy(daneM), ...wpisyLeasingu.map(t => rozbijWpis(t, u).brutto)]);
 }
 
 export function obliczLeasingLegacy(daneM: Pick<DaneMiesiaca, "inneKoszty" | "leasing">): number {
@@ -247,7 +251,8 @@ export function liczDniWgTypu(dni: Record<string, DzienKierowcy>): {
 export function obliczWynikMiesiaca(
   miesiac: number,
   daneM: DaneMiesiaca,
-  ustawienia?: UstawieniaPodatkowe
+  ustawienia?: UstawieniaPodatkowe,
+  months?: PayrollMonths
 ): WynikMiesiaca {
   const przychod = obliczPrzychod(daneM.faktury, ustawienia);
   const rafal = rafalMonthCost(miesiac, daneM);
@@ -260,10 +265,10 @@ export function obliczWynikMiesiaca(
     dodatkiZablokowaneOdLipca,
   } = obliczWynagrodzenie(
     miesiac,
-    daneM.dni
+    daneM.dni, months
   );
-  const paliwo = obliczKosztPaliwa(daneM.tankowanie);
-  const inne = obliczInneKoszty(daneM.inneKoszty);
+  const paliwo = obliczKosztPaliwa(daneM.tankowanie, ustawienia);
+  const inne = obliczInneKoszty(daneM.inneKoszty, ustawienia);
   const maJawnyLeasing = (daneM.inneKoszty ?? []).some(
     (koszt) => czyKosztLeasingu(koszt) && parseNum(koszt.koszt) > 0
   );
@@ -276,7 +281,7 @@ export function obliczWynikMiesiaca(
   // Pole `leasing` jest legacy i ma domyślne 2300 zł również w pustych,
   // przyszłych miesiącach. Nie traktujemy tej wartości jako poniesionego
   // kosztu na podstawie samej stałej umowy Rafała.
-  const leasing = miesiacAktywny ? obliczKosztLeasingu(daneM) : 0;
+  const leasing = miesiacAktywny ? obliczKosztLeasingu(daneM, ustawienia) : 0;
 
   // Stałe obciążenia pracownika są realnym miesięcznym kosztem firmy na
   // wierzchu wypłaty liczonej z kółek. Naliczamy je tylko w miesiącu z wypłatą.

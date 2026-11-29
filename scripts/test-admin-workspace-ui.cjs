@@ -334,6 +334,7 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       assert.ok((await page.locator('main').innerText()).includes(cash));
       await company().getByRole('button', { name: 'Podatki', exact: true }).click();
       const checkCompanyTax = async month => {
+        await page.getByRole('button', { name: 'Poprzedni widok', exact: true }).click();
         const tax = podatkiMiesiaca(state, month);
         const result = obliczWynikMiesiaca(month, state.miesiace[month], getUstawienia(state));
         const liabilities = Math.max(0, tax.vatDoZaplaty) + tax.pitMiesiac + tax.zdrowotna + tax.obciazeniaPracownika + tax.rafal.charges;
@@ -347,6 +348,8 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
         assert.ok((await page.getByTestId(`tax-liability-${month}`).innerText()).includes(formatZl(liabilities)));
         return tax;
       };
+      await page.getByRole('heading', { name: 'Pozostało do przelania właścicielowi' }).waitFor();
+      await layout('transport-owner');
       const novemberTax = await checkCompanyTax(11);
       assert.ok(novemberTax.rafal.charges > 0);
       await page.getByText('Składniki kosztów i podatków', { exact: true }).click();
