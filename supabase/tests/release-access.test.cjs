@@ -11,6 +11,8 @@ const sql = file => fs.readFileSync(path.join(root, file), "utf8");
 const migration = sql("supabase/migrations/015_release_access.sql");
 const catalog = sql("supabase/checks/015_catalog.sql");
 const gate = sql("supabase/checks/015_postconditions.sql");
+const onboard = sql("supabase/operations/015_onboard_rafal.sql");
+const preActivation = sql("supabase/checks/015_rafal_pre_activation.sql");
 const value = async (db, q, params = []) => Object.values((await db.query(q, params)).rows[0])[0];
 const as = (db, role, id, fn) => db.transaction(async tx => {
   assert.ok(["authenticated", "service_role"].includes(role));
@@ -20,19 +22,26 @@ const as = (db, role, id, fn) => db.transaction(async tx => {
 });
 const addProfile = async (db, ws, name, role, email = randomUUID() + "@example.invalid") => {
   const id = randomUUID();
-  await db.query("INSERT INTO auth.users VALUES ($1,$2,$3)", [id, email, { preferred_language: "ru" }]);
+  await db.query("INSERT INTO auth.users(id,email,raw_user_meta_data) VALUES ($1,$2,$3)", [id, email, { preferred_language: "ru" }]);
   await db.query("INSERT INTO public.profiles(id,email,name,role,workspace_id) VALUES ($1,$2,$3,$4,$5)",
     [id,email,name,role,ws]);
   return id;
 };
 const addDriver = (db, ws, id, name) => value(db,
   "INSERT INTO public.drivers(workspace_id,profile_id,name) VALUES ($1,$2,$3) RETURNING id",[ws,id,name]);
+const dormantRafal = (db,ws) => value(db,`
+  INSERT INTO auth.users(id,email,raw_app_meta_data,created_at,banned_until)
+  VALUES (gen_random_uuid(),'rafal@papitrans.local',$1,now(),now()+interval '876000 hours') RETURNING id`,
+  [{papitrans_provisioning:"rafal-security-015",papitrans_workspace:ws}]);
 
 async function prepare(db, snapshot) {
   await db.exec(`
     CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
     CREATE PUBLICATION supabase_realtime;
-    CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY,email text,raw_user_meta_data jsonb);
+    CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY,email text,raw_user_meta_data jsonb,
+      raw_app_meta_data jsonb,created_at timestamptz DEFAULT now(),banned_until timestamptz,
+      last_sign_in_at timestamptz,deleted_at timestamptz,is_anonymous boolean DEFAULT false,is_sso_user boolean DEFAULT false);
+    CREATE TABLE auth.sessions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid REFERENCES auth.users(id));
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
       $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     GRANT USAGE ON SCHEMA auth TO anon,authenticated,service_role;
@@ -94,9 +103,24 @@ for (const snapshot of ["current","legacy-trigger","legacy-base"]) test("upgrade
       assert.equal(await value(db,"SELECT count(*)::int FROM pg_trigger WHERE tgname='trg_guard_driver_fuel_pending_update'"),
         snapshot === "legacy-trigger" ? 1 : 0);
     }
-    // Explicit future provisioning is a separate owner operation, not an upgrade side effect.
-    const r = await addProfile(db,ws,"Second driver","driver"), dr = await addDriver(db,ws,r,"Second driver");
-    await db.query("UPDATE public.drivers SET app_driver_id='rafal' WHERE id=$1",[dr]);
+    const r = await dormantRafal(db,ws);
+    const pay = { miesiace:{7:{dni:{"2026-07-01":{kolka:2}},rafal:{days:[{date:"2026-07-02",courses:3}]}}} };
+    await db.query("UPDATE public.workspaces SET data=$1 WHERE id=$2",[pay,ws]);
+    const before = await value(db,"SELECT to_jsonb(w) FROM public.workspaces w WHERE id=$1",[ws]);
+    const authBefore = await value(db,"SELECT to_jsonb(u) FROM auth.users u WHERE id=$1",[r]);
+    await db.exec(onboard);
+    await db.exec(preActivation);
+    const dr = await value(db,"SELECT id FROM public.drivers WHERE profile_id=$1",[r]);
+    const versions = () => value(db,`SELECT ARRAY[p.xmin::text,d.xmin::text,a.xmin::text] FROM public.profiles p
+      JOIN public.drivers d ON d.profile_id=p.id JOIN public.audit_log a ON a.entity_id=d.id::text
+      WHERE p.id=$1 AND a.action='rafal_bound_015'`,[r]);
+    const first = await versions();
+    await db.exec(onboard);
+    assert.deepEqual(await versions(),first);
+    assert.deepEqual(await value(db,"SELECT to_jsonb(u) FROM auth.users u WHERE id=$1",[r]),authBefore);
+    assert.deepEqual(await value(db,"SELECT to_jsonb(w) FROM public.workspaces w WHERE id=$1",[ws]),before);
+    await assert.rejects(db.exec(gate),/Unexpected initial binding/);
+    await db.exec("ROLLBACK");
     for (const id of [dz,dr]) {
       await db.query("INSERT INTO public.payrolls(workspace_id,driver_id,month) VALUES ($1,$2,7)",[ws,id]);
       await db.query("INSERT INTO public.driver_days(workspace_id,driver_id,date) VALUES ($1,$2,'2026-07-01')",[ws,id]);
@@ -144,12 +168,20 @@ for (const snapshot of ["current","legacy-trigger","legacy-base"]) test("upgrade
       assert.equal(await sub(owner,ws,"Owner","legacy","a"),false);
       assert.equal(await sub(z,ws,"Yevhenii","fresh","a"),true);
       assert.equal(await sub(z,ws,"Yevhenii","fresh","b"),true);
-      assert.equal(await sub(r,ws,"Second driver","fresh","c"),false);
+      assert.equal(await sub(r,ws,"Rafał Gustab","fresh","c"),false);
       assert.equal(await sub(foreign,other,"Yevhenii","new","d"),false);
       assert.equal(await sub(l,ws,"Logistyk","new","e"),false);
       const verified = (await tx.query("SELECT user_id,subscription#>>'{keys,p256dh}' AS key FROM public.push_subscriptions WHERE ownership_verified")).rows;
       assert.deepEqual(verified,[{user_id:z,key:"b"}]);
     });
+    // Separate owner action simulated after cutover; the SQL itself never enables login.
+    await db.query("UPDATE auth.users SET banned_until=NULL,last_sign_in_at=now() WHERE id=$1",[r]);
+    await db.query("INSERT INTO auth.sessions(user_id) VALUES ($1)",[r]);
+    await db.exec(onboard);
+    assert.deepEqual(await versions(),first);
+    assert.equal(await value(db,"SELECT banned_until IS NULL FROM auth.users WHERE id=$1",[r]),true);
+    await assert.rejects(db.exec(preActivation),/long-banned account/);
+    await db.exec("ROLLBACK");
     await assert.rejects(db.exec(sql("supabase-setup.sql")), /Wycofany instalator/);
     assert.equal(await value(db,"SELECT count(*)::int FROM public.workspaces"),2);
   } finally { await db.close(); }
@@ -177,5 +209,61 @@ test("a known login with a mismatched profile does not acquire the payroll key",
     await db.exec("ROLLBACK");
     assert.equal(await value(db,"SELECT amount FROM public.fuel_entries"),"12.34");
     assert.equal(await value(db,"SELECT count(*)::int FROM information_schema.columns WHERE table_schema='public' AND column_name='app_driver_id'"),0);
+  } finally { await db.close(); }
+});
+
+test("standalone SQL Editor operation embeds the unchanged gates", () => {
+  const compact = text => text.replace(/\s+/g," ").trim();
+  const blocks = (source,tag) => [...source.matchAll(new RegExp("DO \\$"+tag+"\\$([\\s\\S]*?)END \\$"+tag+"\\$;","g"))];
+  const initial = blocks(gate,"");
+  assert.equal(initial.length,2);
+  assert.ok(compact(onboard).includes(compact(initial[0][0])));
+  assert.ok(compact(onboard).includes(compact(initial[1][1]+"END;")));
+  assert.ok(compact(onboard).includes(compact(blocks(preActivation,"bindings")[0][0])));
+  assert.ok(compact(onboard).includes(compact(blocks(preActivation,"dormant")[0][1]+"END;")));
+});
+
+test("onboarding rejects mismatched identities, dormancy, prior rows and unpassed gates", async t => {
+  const db = new PGlite();
+  try {
+    const { ws,other,owner,z,l } = await prepare(db,"legacy-trigger");
+    const r = await dormantRafal(db,ws);
+    await db.exec(migration);
+    const changeAuth = (column,expression) => ["UPDATE auth.users SET " + column + "=" + expression + " WHERE id=$1",[r]];
+    const cases = [
+      ["missing Auth login",changeAuth("email","'other@example.invalid'")],
+      ["non-exact email",changeAuth("email","'RAFAL@papitrans.local'")],
+      ["ambiguous email",["INSERT INTO auth.users(id,email) VALUES (gen_random_uuid(),'RAFAL@papitrans.local')",[]]],
+      ["untrusted metadata",["UPDATE auth.users SET raw_user_meta_data=raw_app_meta_data,raw_app_meta_data=NULL WHERE id=$1",[r]]],
+      ["wrong workspace",["UPDATE auth.users SET raw_app_meta_data=jsonb_set(raw_app_meta_data,'{papitrans_workspace}',to_jsonb($2::text)) WHERE id=$1",[r,other]]],
+      ["wrong marker",changeAuth("raw_app_meta_data","raw_app_meta_data - 'papitrans_provisioning'")],
+      ["short future ban",changeAuth("banned_until","now()+interval '1 hour'")],
+      ["no ban",changeAuth("banned_until","NULL")],
+      ["already signed in",changeAuth("last_sign_in_at","now()")],
+      ["already has session",["INSERT INTO auth.sessions(user_id) VALUES ($1)",[r]]],
+      ["soft deleted",changeAuth("deleted_at","now()")],
+      ["existing role in other workspace",["INSERT INTO public.profiles(id,email,name,role,workspace_id) VALUES ($1,'rafal@papitrans.local','Logistyk','driver',$2)",[r,other]]],
+      ["matching profile without provenance",["INSERT INTO public.profiles(id,email,name,role,workspace_id) VALUES ($1,'rafal@papitrans.local','Rafał Gustab','driver',$2)",[r,ws]]],
+      ["existing display name without key",["INSERT INTO public.drivers(workspace_id,name) VALUES ($1,'Rafał')",[ws]]],
+      ["inactive key already assigned",["INSERT INTO public.drivers(workspace_id,profile_id,name,active,app_driver_id) VALUES ($1,$2,'Old',false,'rafal')",[ws,z]]],
+      ["Logistyk identity already uses login",["UPDATE public.profiles SET email='rafal@papitrans.local' WHERE id=$1",[l]]],
+      ["admin identity already uses login",["UPDATE public.profiles SET email='rafal@papitrans.local' WHERE id=$1",[owner]]],
+      ["initial one-driver gate no longer true",["UPDATE public.push_subscriptions SET ownership_verified=true",[]]],
+      ["effective grants differ from 015",["GRANT INSERT ON public.audit_log TO authenticated",[]]],
+      ["orphaned receipt cannot bypass gate",["INSERT INTO public.audit_log(workspace_id,user_name,action,entity,description) VALUES ($1,'Test','rafal_bound_015','driver','Test')",[ws]]],
+    ];
+    // Each case is a private fixture; the rollback undoes the test setup too.
+    const body = onboard.replace(/^BEGIN;$/m,"").replace(/^COMMIT;$/m,"");
+    for (const [label,[q,params]] of cases) await t.test(label,async () => {
+      await db.exec("BEGIN");
+      try {
+        await db.query(q,params);
+        await db.exec("SAVEPOINT before_operation");
+        await assert.rejects(db.exec(body),e=>["P0001","P0002","P0003"].includes(e.code));
+        await db.exec("ROLLBACK TO SAVEPOINT before_operation");
+        assert.equal(await value(db,"SELECT count(*)::int FROM public.drivers WHERE profile_id=$1",[r]),0);
+      } finally { await db.exec("ROLLBACK"); }
+      assert.equal(await value(db,"SELECT count(*)::int FROM public.profiles WHERE id=$1",[r]),0);
+    });
   } finally { await db.close(); }
 });

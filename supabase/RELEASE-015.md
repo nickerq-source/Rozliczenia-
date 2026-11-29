@@ -8,7 +8,8 @@ zakończyć rotację kont i sprawdzić wynik kontroli w SQL Editor.
 
 W chwili przygotowania wydania sprawdzono dwa konta administratorów,
 jedno rzeczywiste konto kierowcy (Żenia) oraz historyczny profil Logistyka.
-Nie nadawaj mu dostępu Rafała. Konto Rafała wymaga osobnego przypisania.
+Nie nadawaj mu dostępu Rafała. Zatwierdzone odrębne konto Rafała przypisz
+wyłącznie w kroku po początkowej bramce 015 opisanym poniżej.
 
 Do not use the historical token bootstrap. It deliberately raises an error.
 This release upgrades the existing Auth-backed schema; it is not a reset,
@@ -43,11 +44,14 @@ seed script, or instruction to replay the entire migrations directory.
    old counts are unchanged, the intended realtime publication is present and
    there are no unreviewed effective grants on extra relations or RPCs.
    A different deployment needs its own identity expectations, not a waiver.
-5. Only after the gates pass, enable the matching server/UI and resume jobs.
+5. For this installation, **before enabling writers, push or the new UI**, run
+   the [separate Rafał cutover](#rafał-cutover). The one-driver gate above
+   describes the moment *before* provisioning; never change it to expect two.
+   After the pre-activation checks pass, enable the matching server/UI and resume jobs.
    Confirm both admins can save/read history, the driver's mobile session
    only shows its own pay, notes and permitted entries, and Logistyk still
-   receives only the existing server-filtered settlement view. No Rafał account
-   is provisioned. New tagged notes and recipient-specific notifications are
+   receives only the existing server-filtered settlement view. Migration 015
+   itself creates no Rafał account. New tagged notes and recipient-specific notifications are
    visible to their recipient; existing untagged data remains admin-only.
    Renew push on a real device through the normal UI. Old endpoint owners are
    never inferred. A refreshed device must use a new endpoint for a legacy row.
@@ -55,6 +59,32 @@ seed script, or instruction to replay the entire migrations directory.
    post-commit gate fails, keep services paused. Diagnose and fix forward,
    or restore the verified backup under maintenance; do not re-enable the old
    public policy, broad grants or old push senders. Do not replay 004 afterwards.
+
+## Rafał cutover
+
+| Order | Owner action | Pass condition |
+| --- | --- | --- |
+| 1 | Create the **Auth-only** account `rafal@papitrans.local` through trusted Auth administration, with `ban_duration=876000h`. Do not invite, sign in, or create a profile or driver row manually. | Record the Auth UUID privately. Its admin-controlled `app_metadata` contains the exact strings `papitrans_provisioning=rafal-security-015` and `papitrans_workspace=<UUID of Żenia's verified workspace>`. User-editable `user_metadata` does not count. |
+| 2 | Keep old app versions and writers paused. Apply 015, run [the original initial gate](checks/015_postconditions.sql) and review [the catalog](checks/015_catalog.sql). | Still only Żenia bound, two admins, legacy Logistyk, no verified push endpoints. A dormant Auth account alone does not change this. |
+| 3 | Run [the entire onboarding SQL](operations/015_onboard_rafal.sql) once as database owner during maintenance. | It rechecks the initial gate under locks **before** the first write. Only three rows are inserted atomically: the exact driver profile, the active `rafal` driver row, and a dedicated audit receipt. No Auth, pay, workspace JSON, existing profile or driver row is updated. |
+| 4 | Run [the two-binding pre-activation gate](checks/015_rafal_pre_activation.sql). Deploy the matching application with the account **still banned**, then repeat this read-only gate. | Exactly `zenia` and `rafal` in the verified workspace, distinct Auth and driver UUIDs, correct roles and receipt, original admins and Logistyk role intact. Rafał still has no sign-in or session and retains the long ban. Do not try a real login as part of this check. |
+| 5 | Only after the owner has arranged secure, out-of-band credential delivery and separately authorized access, complete delivery and lift the ban through trusted Auth administration. | This is a separate owner action, never performed by either SQL file. Keep passwords, recovery links and tokens out of SQL, chat, logs and Git. After activation, verify the normal mobile driver view under the owner's rollout procedure. |
+
+Use the complete files in SQL Editor; they have no psql-only commands. The
+onboarding transaction briefly blocks concurrent writes to Auth users/sessions
+and app identity, push and audit tables. On lock timeout, missing identity,
+wrong metadata, prior sign-in/session, short ban, or an existing partial or
+conflicting record, stop and investigate. Do not rename, delete or reassign
+Żenia, Logistyk or an existing driver to make the gate pass. The ban is
+checked from the stored expiry against creation plus 876000 hours (one minute
+of timestamp tolerance), and must still be in force.
+
+A retry recognizes only the transaction's exact audit receipt **and** both
+matching bindings. A previously approved active account is not re-banned,
+rewritten or re-enabled. The pre-activation gate intentionally fails after
+activation; use it before releasing access, not as a general health check.
+If deployment is delayed or a check fails, leave the ban in place. Do not
+roll back by deleting the driver's account, payroll history or audit record.
 
 ## Authorization and future provisioning
 
@@ -98,6 +128,8 @@ The runner constructs PostgreSQL in memory. No Supabase URL or credential
 is used. It tests the 013 schema, older fuel schemas with and without the
 trigger, effective ACLs, ordinary two-admin/two-driver workflows, legacy
 Logistyk, a separate workspace, private storage and legacy endpoint retention.
-It also checks that ambiguous legacy data aborts without loss. The embedded
+It also checks Auth-only onboarding, rollback on conflicting identity or
+permissions, exact two-driver ownership, retained pay data, and idempotence
+both during the ban and after simulated activation. The embedded
 engine does not test hosted PostgREST, Realtime, simultaneous DB connections,
 real push delivery or mobile browser rendering.
