@@ -15,7 +15,8 @@ const DEFAULT_AMOUNT_MODE = "netto";
 const DEFAULT_VAT_RATE = 0.23;
 
 function round2(value: number): number {
-  return Math.round(value * 100) / 100;
+  const cents = Math.round(Math.abs(value) * 100);
+  return cents === 0 ? 0 : Math.sign(value) * cents / 100;
 }
 
 function safeNumber(value: unknown): number {
@@ -57,7 +58,7 @@ export function calculateInvoiceAmounts(
   const amountMode =
     invoice.amountMode ?? settings?.invoiceAmountMode ?? DEFAULT_AMOUNT_MODE;
 
-  if (amount <= 0) {
+  if (amount === 0 || (amount < 0 && (invoice.pdfImport || invoice.rodzaj === "premiowana"))) {
     return { netto: premiumNet, vat: premiumVat, brutto: round2(premiumNet + premiumVat) };
   }
 

@@ -1,5 +1,6 @@
 import type { DaneMiesiaca, MiesiącId, WorkspaceData } from "./types";
 import { invoiceText, sumMoney } from "./invoice-settlement";
+import { calculateInvoiceAmounts, type InvoiceAmountSettings } from "./invoice-amounts";
 import { fleetDayNet, type FleetDay } from "./fleet";
 import { domyslneDaneMiesiaca, obliczWynikMiesiaca } from "./business-logic";
 import { MIESIACE_ZAKRESU } from "./dates";
@@ -53,13 +54,16 @@ export function previewDriverMatches(name: string | undefined, driver: PreviewDr
     : ["RAFAŁ GUSTAB", "RAFAL GUSTAB", "GUSTAB RAFAŁ", "GUSTAB RAFAL"].includes(normalized);
 }
 
-export function previewDriverEntries(dane: DaneMiesiaca, driver: PreviewDriverId) {
+export function previewDriverEntries(dane: DaneMiesiaca, driver: PreviewDriverId, settings?: InvoiceAmountSettings) {
   const invoices = dane.faktury.flatMap(invoice => {
     const imported = invoice.pdfImport;
-    if (!imported) return [];
-    const rows = (imported.pozycjeUwzglednione ?? []).filter(row => !row.needsReview && previewDriverMatches(row.driverName, driver));
-    const additions = (imported.dodatkiReczne ?? []).filter(row => row.addToInvoice && previewDriverMatches(row.driverName, driver));
-    return rows.length || additions.length ? [{ invoice, rows, additions, netto: sumMoney([...rows.map(row => row.cost), ...additions.map(row => row.netto)]) }] : [];
+    const rows = (imported?.pozycjeUwzglednione ?? []).filter(row => !row.needsReview && previewDriverMatches(row.driverName, driver));
+    const additions = (imported?.dodatkiReczne ?? []).filter(row => row.addToInvoice && previewDriverMatches(row.driverName, driver));
+    const premiumNet = driver !== "zenia" ? 0 : invoice.rodzaj === "premiowana" && !imported
+      ? calculateInvoiceAmounts(invoice, settings).netto
+      : Math.max(0, Number(invoice.premiowanaKwotaNetto) || 0);
+    return rows.length || additions.length || premiumNet ? [{ invoice, rows, additions, premiumNet,
+      netto: sumMoney([premiumNet, ...rows.map(row => row.cost), ...additions.map(row => row.netto)]) }] : [];
   });
   return {
     invoices,
@@ -84,7 +88,7 @@ export function preparePreviewSnapshot(input: WorkspaceData): WorkspaceData {
 
 export function previewMonth(data: WorkspaceData, month: MiesiącId) {
   const dane: DaneMiesiaca = data.miesiace[month] ?? domyslneDaneMiesiaca(month);
-  const settings = getUstawienia(data);
+  const settings = getUstawienia(data, month);
   return { dane, settings, result: obliczWynikMiesiaca(month, dane, settings, data.miesiace), tax: podatkiMiesiaca(data, month) };
 }
 

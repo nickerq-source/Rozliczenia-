@@ -16,6 +16,8 @@ const HEADERS = [
   ["status", "Status ZT"], ["invitation", "Id zaproszenia"], ["carrier", "Kod przewoźnika"],
 ] as const;
 const ORDER = /^\d{2,6}\/\d{2}\/\d{2}CLKR2(?:\/[DI])?$/i;
+// A wrapped order still starts a row. Its continuation is read from the same cell.
+const ORDER_PREFIX = /^\d{2,6}\/[\d/]*(?:C|CL|CLK|CLKR|CLKR2)?$/i;
 const normalized = (value: string) => invoiceText(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/Ł/g, "L");
 
 function cellText(items: InvoicePDFItem[]): string {
@@ -25,7 +27,10 @@ function cellText(items: InvoicePDFItem[]): string {
 
 function readPage(page: InvoicePDFPage): { rows: PDFImportDiagnosticRow[]; warnings: string[]; declared: number[] } {
   const driverHeader = page.items.find(item => normalized(item.text) === normalized("Imię i nazwisko"));
-  const candidates = page.items.filter(item => ORDER.test(item.text.replace(/\s/g, ""))).sort((a, b) => b.y - a.y);
+  const candidates = page.items.filter(item => {
+    const token = item.text.replace(/\s/g, "");
+    return ORDER.test(token) || ORDER_PREFIX.test(token);
+  }).sort((a, b) => b.y - a.y || a.x - b.x);
   const declared: number[] = [];
   for (const label of page.items.filter(item => normalized(item.text).startsWith("KOSZT POTWIERDZONY - SUM"))) {
     const value = page.items.filter(item => item.y < label.y && label.y - item.y < label.height * 3 && Math.abs(item.x - label.x) < label.height).sort((a, b) => b.y - a.y)[0];
@@ -40,7 +45,10 @@ function readPage(page: InvoicePDFPage): { rows: PDFImportDiagnosticRow[]; warni
   // Midpoints between header extents assign text by its centre, including wrapped cell lines.
   const columns = headers.flatMap(header => header.item ? [{ key: header.key, item: header.item }] : []);
   const edges = columns.slice(1).map((col, index) => (columns[index].item.x + columns[index].item.width + col.item.x) / 2);
-  const starts = missing.length ? candidates : candidates.filter(item => item.x + item.width / 2 < edges[0] && item.y < driverHeader!.y - scale * 2);
+  const starts = candidates.filter(item => {
+    if (!driverHeader || !headers[0].item || !headers[1].item) return ORDER.test(item.text.replace(/\s/g, ""));
+    return item.x + item.width / 2 < edges[0] && item.y < driverHeader.y - scale * 2;
+  });
   if (!starts.length && driverHeader) warnings.push(`Strona ${page.pageNumber}: tabela bez rozpoznanych numerów zleceń`);
   const tableBottom = page.items.filter(item => /^Strona\s+\d+/i.test(item.text)).reduce((max, item) => Math.max(max, item.y + scale), 0);
   const rows = starts.map((start, index): PDFImportDiagnosticRow => {

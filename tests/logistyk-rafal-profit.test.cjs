@@ -95,7 +95,7 @@ test("attribution matches two independent company settlements with prior VAT cre
 
 test("manual invoice additions use their actual VAT; unrelated and duplicate manual orders do not reduce the base", () => {
   const { base, data, m } = fixture();
-  const addition = { id: "a", netto: 100, brutto: 108, vatRate: .08, driverName: "Rafał Gustab", addToInvoice: true };
+  const addition = { id: "a", date: "2026-12-10", netto: 100, brutto: 108, vatRate: .08, driverName: "Rafał Gustab", addToInvoice: true };
   const updated = recalculateInvoiceImport(base, { dateFrom: base.filters.dateFrom, dateTo: base.filters.dateTo, comment: "", manualDateRangeSelected: false,
     additions: [addition, { ...addition, id: "b", addToInvoice: false }, { ...addition, id: "c", driverName: "YEVHENII PITIANIN" }], overrides: [] });
   m.faktury[0].pdfImport = saveInvoicePreview(updated, "test.pdf", null);

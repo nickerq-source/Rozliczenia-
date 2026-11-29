@@ -504,9 +504,9 @@ export function PodatkiCard({
                 ? `Ręczna stawka ${p.pitStawkaMiesiecznaProcent}%`
                 : taxForm === "skala"
                 ? incomeTaxScope === "company_division"
-                  ? "Skala bez kwoty wolnej (12% / 32%)"
-                  : "Skala 12% / 32%"
-                : "Liniowy 19%"}
+                  ? "Skala bez kwoty wolnej dla działu"
+                  : "Skala podatkowa"
+                : "Podatek liniowy"}
             </span>
           </div>
           <Wiersz
@@ -530,7 +530,7 @@ export function PodatkiCard({
               ? `Dla tego miesiąca zastosowano ręczną stawkę ${p.pitStawkaMiesiecznaProcent}% od dodatniego dochodu podatkowego.`
               : taxForm === "skala"
               ? incomeTaxScope === "company_division"
-                ? "PapiTrans jest częścią tej samej firmy, dlatego kalkulator nie stosuje ponownie kwoty wolnej ani kwoty zmniejszającej. Liczy 12% od pierwszej złotówki dochodu do 120 000 zł, a 32% tylko od nadwyżki ponad próg."
+                ? "PapiTrans jest częścią tej samej firmy. Podatek liczony jest od pierwszej złotówki, bez ponownej kwoty wolnej i kwoty zmniejszającej. Wyższa stawka dotyczy tylko nadwyżki ponad próg zapisany w ustawieniach."
                 : "Na skali podatkowej podatek dochodowy i składka zdrowotna są liczone od dochodu. Składki zdrowotnej nie odejmuje się przed obliczeniem podatku dochodowego."
               : "Przy podatku liniowym podatek dochodowy i składka zdrowotna są liczone osobno według stawek zapisanych w ustawieniach."}{" "}
             VAT jest rozliczany osobno i nie jest podstawą podatku dochodowego.

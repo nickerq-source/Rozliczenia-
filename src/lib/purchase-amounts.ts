@@ -1,4 +1,4 @@
-import type { KategoriaKosztu, KosztVatInfo, UstawieniaPodatkowe, VatRate } from "./types";
+import type { DocumentStatus, KategoriaKosztu, KosztVatInfo, UstawieniaPodatkowe, VatRate, WpisTankowania } from "./types";
 import { parseNum } from "./utils";
 
 export type CostSettings = Pick<UstawieniaPodatkowe, "defaultCostAmountMode" | "defaultCostHasInvoice" | "fuelVatDeductionPercent">;
@@ -42,8 +42,15 @@ export interface RozbicieVat {
   kosztPit: number; // koszt podatkowy do podatku dochodowego
 }
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
+function signedRound(value: number): number {
+  const magnitude = Math.round(Math.abs(value));
+  return magnitude ? Math.sign(value) * magnitude : 0;
+}
+
+function purchaseFromCents(net: number, vat: number, gross: number, percent: number): RozbicieVat {
+  const deductible = signedRound(vat * Math.round(percent * 100) / 10_000);
+  return { netto: net / 100, vat: vat / 100, brutto: gross / 100,
+    vatDoOdliczenia: deductible / 100, kosztPit: (gross - deductible) / 100 };
 }
 
 export function vatRateToNumber(rate: VatRate): number {
@@ -62,47 +69,46 @@ export function rozbijKoszt(
   vatDeductible: boolean,
   vatDeductionPercent: number
 ): RozbicieVat {
-  const amount = parseNum(kwota);
-  const stawka = vatRateToNumber(vatRate);
-
-  if (vatRate === "zw" || vatRate === "np" || stawka === 0) {
-    return { netto: round2(amount), vat: 0, vatDoOdliczenia: 0, brutto: round2(amount), kosztPit: round2(amount) };
-  }
-
-  let netto: number, vat: number, brutto: number;
-  if (amountMode === "brutto") {
-    brutto = amount;
-    netto = round2(brutto / (1 + stawka));
-    vat = round2(brutto - netto);
-  } else {
-    netto = amount;
-    vat = round2(netto * stawka);
-    brutto = round2(netto + vat);
-  }
-
-  const procent = vatDeductible ? vatDeductionPercent : 0;
-  const vatDoOdliczenia = round2((vat * procent) / 100);
-  const kosztPit = round2(netto + (vat - vatDoOdliczenia));
-
-  return { netto: round2(netto), vat, vatDoOdliczenia, brutto: round2(brutto), kosztPit };
+  const amount = signedRound(parseNum(kwota) * 100);
+  const rate = Math.round(vatRateToNumber(vatRate) * 10_000);
+  const net = amountMode === "netto" ? amount : signedRound(amount * 10_000 / (10_000 + rate));
+  const gross = amountMode === "brutto" ? amount : net + signedRound(net * rate / 10_000);
+  return purchaseFromCents(net, gross - net, gross, vatDeductible ? vatDeductionPercent : 0);
 }
+
+export function purchaseDocumentInfo(wpis: KosztVatInfo, settings: Pick<CostSettings, "defaultCostHasInvoice">) {
+  const included = wpis.documentStatus !== "brak" && (wpis.hasInvoice ?? settings.defaultCostHasInvoice);
+  const status: DocumentStatus = wpis.documentStatus ?? (included ? "faktura" : "brak");
+  return { included, status };
+}
+
+type PurchaseEntry = KosztVatInfo & { koszt: number } & Pick<WpisTankowania, "netAmount" | "vatAmount">;
 
 /** Rozbicie VAT wpisu kosztowego z domyślnymi z ustawień (tankowanie → paliwo_adblue) */
 export function rozbijWpis(
-  wpis: KosztVatInfo & { koszt: number },
+  wpis: PurchaseEntry,
   ustawienia: CostSettings = DEFAULT_COST_SETTINGS,
   domyslnaKategoria: KategoriaKosztu = "inne"
 ): RozbicieVat & { kategoria: KategoriaKosztu } {
   const kategoria = wpis.kategoria ?? domyslnaKategoria;
-  const rozliczPodatkowo =
-    wpis.documentStatus === "brak"
-      ? false
-      : wpis.hasInvoice ?? ustawienia.defaultCostHasInvoice;
+  const { included } = purchaseDocumentInfo(wpis, ustawienia);
   const defVat = domyslnyVatKategorii(kategoria, ustawienia);
-  const amounts = rozbijKoszt(wpis.koszt, wpis.amountMode ?? ustawienia.defaultCostAmountMode,
-    wpis.vatRate ?? defVat.vatRate, wpis.vatDeductible ?? defVat.vatDeductible,
-    wpis.vatDeductionPercent ?? defVat.vatDeductionPercent);
+  const mode = wpis.amountMode ?? ustawienia.defaultCostAmountMode;
+  const rate = wpis.vatRate ?? defVat.vatRate;
+  const deductible = wpis.vatDeductible ?? defVat.vatDeductible;
+  const percent = wpis.vatDeductionPercent ?? defVat.vatDeductionPercent;
+  let amounts = rozbijKoszt(wpis.koszt, mode, rate, deductible, percent);
+  // Receipt totals can differ from VAT calculated on the gross total due to line-level rounding.
+  // A later explicit rate edit or an unreconciled receipt uses the selected rate instead.
+  if (included && mode === "brutto" && wpis.vatZrodlo !== "manual"
+    && typeof wpis.netAmount === "number" && Number.isFinite(wpis.netAmount)
+    && typeof wpis.vatAmount === "number" && Number.isFinite(wpis.vatAmount)) {
+    const net = signedRound(wpis.netAmount * 100), vat = signedRound(wpis.vatAmount * 100);
+    const gross = signedRound(amounts.brutto * 100);
+    if (net + vat === gross && net * vat >= 0 && (vat === 0 || vatRateToNumber(rate) > 0))
+      amounts = purchaseFromCents(net, vat, gross, deductible ? percent : 0);
+  }
   // Tax eligibility changes deductions, never the price paid to the supplier.
-  return rozliczPodatkowo ? { ...amounts, kategoria }
+  return included ? { ...amounts, kategoria }
     : { netto: 0, vat: 0, vatDoOdliczenia: 0, kosztPit: 0, brutto: amounts.brutto, kategoria };
 }

@@ -201,6 +201,8 @@ export interface MonthLock {
   lockedAt?: string;
   // Snapshot rozliczenia 50/50 z chwili zamknięcia (miesiąc = rozliczony na zero).
   saldo5050?: Saldo5050Snapshot;
+  /** Calculated by the server at explicit close, never accepted from a client. */
+  rozliczenie?: { version: 1; settings: UstawieniaPodatkowe; tax: import("./tax").PodatkiMiesiaca };
 }
 
 /** Typ dnia pracy kierowcy */
@@ -540,6 +542,7 @@ export interface OwnerTransfer {
 }
 
 export interface WorkspaceData {
+  archivedTaxClosings?: { month: MiesiącId; reopenedAt: string; reopenedBy?: string; closed: MonthLock }[];
   ownerTransfers?: Partial<Record<MiesiącId, OwnerTransfer[]>>;
   fleetHistory?: FleetHistoryEntry[];
   miesiace: Partial<Record<MiesiącId, DaneMiesiaca>>;

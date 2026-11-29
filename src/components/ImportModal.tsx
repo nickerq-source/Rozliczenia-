@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { useAppBackLayer } from "@/lib/mobile-navigation";
 import type { PDFManualAddition, PDFManualAdditionType, PDFRecordOverride, PDFImportDiagnosticRow } from "@/lib/types";
 import { invoiceDriverGroups, invoiceReviewError, recalculateInvoiceImport as calculateFilteredResult, type InvoicePreview } from "@/lib/invoice-import";
-import { grossMoney, invoiceDate, isAdditionalInvoiceRow, orderKey, sumMoney } from "@/lib/invoice-settlement";
+import { grossMoney, invoiceDate, isAdditionalInvoiceRow, invoiceRowKey, resolveInvoiceOverrides, sumMoney } from "@/lib/invoice-settlement";
 import { InvoiceRowCorrection, type InvoiceCorrection } from "./InvoiceRowCorrection";
 import { invoiceDriverLabel, matchesInvoiceDriver } from "@/lib/driver-identity";
 
@@ -277,6 +277,12 @@ export function ImportModal({
 
   const currentFiltered = useMemo(() => {
     if (!filtered) return null;
+    if (isPreview && comment === (filtered.komentarz ?? "") &&
+      manualDateRangeSelected === !!filtered.manualDateRangeSelected &&
+      dateFrom === (filtered.filters?.dateFrom ?? filtered.invoiceImportDateFrom ?? filtered.zakresOd ?? fullRange.from) &&
+      dateTo === (filtered.filters?.dateTo ?? filtered.invoiceImportDateTo ?? filtered.zakresDo ?? fullRange.to) &&
+      (recordOverrides === filtered.recordOverrides || (!recordOverrides.length && !filtered.recordOverrides?.length)) &&
+      (manualAdditions === filtered.dodatkiReczne || (!manualAdditions.length && !filtered.dodatkiReczne?.length))) return filtered;
     return calculateFilteredResult(filtered, {
       dateFrom: dateFrom || null,
       dateTo: dateTo || null,
@@ -285,7 +291,7 @@ export function ImportModal({
       comment,
       additions: manualAdditions,
     });
-  }, [filtered, dateFrom, dateTo, recordOverrides, manualDateRangeSelected, comment, manualAdditions]);
+  }, [filtered, isPreview, fullRange.from, fullRange.to, dateFrom, dateTo, recordOverrides, manualDateRangeSelected, comment, manualAdditions]);
 
   useEffect(() => {
     if (currentFiltered) onFilteredChange?.(currentFiltered);
@@ -293,7 +299,7 @@ export function ImportModal({
 
   const noMatch = filtered === null;
   const includedRows = currentFiltered?.includedRows ?? [];
-  const groups = currentFiltered ? invoiceDriverGroups(currentFiltered) : [];
+  const groups = currentFiltered ? invoiceDriverGroups(currentFiltered, isPreview && currentFiltered === filtered ? "booked" : "draft") : [];
   const rejectedRows = currentFiltered?.rejectedRows ?? [];
   const reviewRows = currentFiltered?.reviewRows ?? [];
   const documentCheck = currentFiltered?.documentCheck;
@@ -379,9 +385,9 @@ export function ImportModal({
     );
     if (reason === null) return;
     setRecordOverrides((prev) => [
-      ...prev.filter((override) => orderKey(override.transportOrderId) !== orderKey(row.orderNumber)),
+      ...prev.filter((override) => invoiceRowKey(override.transportOrderId) !== invoiceRowKey(row.orderNumber)),
       {
-        ...prev.find(override => orderKey(override.transportOrderId) === orderKey(row.orderNumber)),
+        ...prev.find(override => invoiceRowKey(override.transportOrderId) === invoiceRowKey(row.orderNumber)),
         transportOrderId: row.orderNumber,
         includeInSettlement: false,
         exclusionReason: reason.trim() || "ręcznie wykluczone",
@@ -391,12 +397,16 @@ export function ImportModal({
   }
 
   function restoreRow(row: ImportDiagnosticRow) {
-    setRecordOverrides((prev) => prev.map(override => orderKey(override.transportOrderId) === orderKey(row.orderNumber)
-      ? { ...override, includeInSettlement: true, exclusionReason: undefined } : override));
+    setRecordOverrides(prev => {
+      const resolved = resolveInvoiceOverrides(sourceRows, prev);
+      return (resolved.ambiguousKeys.size ? prev : resolved.overrides).map(override =>
+        invoiceRowKey(override.transportOrderId) === invoiceRowKey(row.orderNumber)
+          ? { ...override, includeInSettlement: true, exclusionReason: undefined } : override);
+    });
   }
 
   function correctRow(row: ImportDiagnosticRow, correction: InvoiceCorrection) {
-    setRecordOverrides(prev => [...prev.filter(override => orderKey(override.transportOrderId) !== orderKey(row.orderNumber)),
+    setRecordOverrides(prev => [...prev.filter(override => invoiceRowKey(override.transportOrderId) !== invoiceRowKey(row.orderNumber)),
       { transportOrderId: row.orderNumber, includeInSettlement: true, manuallyOverridden: true, correction, reviewConfirmed: true }]);
   }
 

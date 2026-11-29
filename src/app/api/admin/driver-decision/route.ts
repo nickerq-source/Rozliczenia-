@@ -3,6 +3,7 @@ import { getSessionProfile, getServerSupabase } from "@/lib/supabase-server";
 import { getAdminSupabase } from "@/lib/supabase-admin";
 import { ApprovalError, decide, type Approval } from "@/lib/driver-approval";
 import { pushRecordedDecision } from "@/lib/scoped-push";
+import { checkClosedPeriodImpact, ClosedPeriodError } from "@/lib/closed-periods";
 
 export async function POST(req: NextRequest) {
   const profile = await getSessionProfile();
@@ -16,6 +17,7 @@ export async function POST(req: NextRequest) {
     if (current.error || !current.data) throw new Error();
     if (!revision || current.data.updated_at !== revision) return conflict();
     const { data, audit } = decide(current.data.data, command, new Date().toISOString());
+    checkClosedPeriodImpact(current.data.data, data);
     const saved = await getAdminSupabase().rpc("commit_driver_decision", {
       p_workspace: profile.workspace_id, p_actor: profile.id, p_revision: revision, p_data: data, p_audit: audit,
     });
@@ -25,7 +27,7 @@ export async function POST(req: NextRequest) {
       .catch(() => console.error("[driver-decision] Nie dostarczono push."));
     return NextResponse.json({ data, updated_at: saved.data });
   } catch (error) {
-    const invalid = error instanceof ApprovalError || error instanceof SyntaxError;
-    return NextResponse.json({ error: error instanceof ApprovalError ? error.message : "Nie zapisano decyzji. Odśwież panel." }, { status: invalid ? 400 : 503 });
+    const invalid = error instanceof ApprovalError || error instanceof ClosedPeriodError;
+    return NextResponse.json({ error: invalid ? error.message : "Nie zapisano decyzji. Odśwież panel." }, { status: invalid || error instanceof SyntaxError ? 400 : 503 });
   }
 }

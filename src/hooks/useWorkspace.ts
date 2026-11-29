@@ -12,6 +12,7 @@ import type { FleetCommand } from "@/lib/fleet-commands";
 import type { Approval } from "@/lib/driver-approval";
 import { invalidateEditedDays } from "@/lib/day-confirmation";
 import type { OwnerTransferCommand } from "@/lib/owner-transfers";
+import { mergeConfirmedMonthLocks } from "@/lib/confirmed-month-locks";
 
 const DEBOUNCE_MS = 500;
 
@@ -70,7 +71,12 @@ export function useWorkspace(token: string) {
     if (response.status === 409) conflict.current = true;
     if (!response.ok) throw new Error(json.error || "Nie udało się zapisać zmian.");
     revision.current = json.updated_at;
-    lastSaved.current = JSON.stringify(snapshot);
+    lastSaved.current = JSON.stringify(mergeConfirmedMonthLocks(snapshot, json.data));
+    const merged = mergeConfirmedMonthLocks(latest.current, json.data);
+    if (merged !== latest.current) {
+      latest.current = merged;
+      setData(prev => mergeConfirmedMonthLocks(prev, json.data));
+    }
   }, [token]);
 
   // Ładowanie danych przy pierwszym renderze

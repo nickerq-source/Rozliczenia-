@@ -8,7 +8,7 @@ import type {
   PDFImportDiagnosticRow,
 } from "@/lib/types";
 import { formatZl } from "@/lib/business-logic";
-import { applyInvoiceCorrection, checkInvoiceDocument, grossMoney, isAdditionalInvoiceRow, orderKey, sumMoney } from "@/lib/invoice-settlement";
+import { applyInvoiceCorrection, checkInvoiceDocument, grossMoney, invoiceRowKey, isAdditionalInvoiceRow, sumMoney } from "@/lib/invoice-settlement";
 import { InvoiceRowCorrection, type InvoiceCorrection } from "./InvoiceRowCorrection";
 import { Card, CardTitle } from "./ui/Card";
 import {
@@ -170,7 +170,7 @@ export function LogistykInvoicesPanel({
   function correctRow(row: PDFImportDiagnosticRow, correction: InvoiceCorrection) {
     setPreview(prev => {
       if (!prev) return prev;
-      const overrides = [...(prev.filtered.recordOverrides ?? []).filter(item => orderKey(item.transportOrderId) !== orderKey(row.orderNumber)),
+      const overrides = [...(prev.filtered.recordOverrides ?? []).filter(item => invoiceRowKey(item.transportOrderId) !== invoiceRowKey(row.orderNumber)),
         { transportOrderId: row.orderNumber, includeInSettlement: true, manuallyOverridden: true, correction, reviewConfirmed: true }];
       const effective = (prev.filtered.sourceRows ?? []).map(item => applyInvoiceCorrection(item, overrides));
       const check = prev.filtered.documentCheck;

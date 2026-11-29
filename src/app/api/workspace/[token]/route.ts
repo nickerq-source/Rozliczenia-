@@ -3,6 +3,7 @@ import { getServerSupabase, getSessionProfile } from "@/lib/supabase-server";
 import { checkDecisionTransitions, prepareWorkspaceSave, WorkspaceSaveError } from "@/lib/workspace-save";
 import type { WorkspaceData } from "@/lib/types";
 import { driverRecipient } from "@/lib/driver-binding-server";
+import { ClosedPeriodError } from "@/lib/closed-periods";
 import { preserveWorkspaceDriverFields, WorkspaceDriverFieldError } from "@/lib/workspace-driver-fields";
 
 export const runtime = "nodejs";
@@ -51,9 +52,9 @@ export async function PUT(req: NextRequest, { params }: Params) {
     const candidate = await preserveWorkspaceDriverFields(current.data, body, profile.name,
       key => driverRecipient(supabase, token, key));
     checkDecisionTransitions(current.data, candidate);
-    recalculated = prepareWorkspaceSave(current.data, candidate);
+    recalculated = prepareWorkspaceSave(current.data, candidate, profile.name);
   } catch (err) {
-    if (err instanceof WorkspaceDriverFieldError || err instanceof WorkspaceSaveError) return NextResponse.json({ error: err.message }, { status: 400 });
+    if (err instanceof WorkspaceDriverFieldError || err instanceof WorkspaceSaveError || err instanceof ClosedPeriodError) return NextResponse.json({ error: err.message }, { status: 400 });
     throw err;
   }
   const updatedAt = new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString();

@@ -1,7 +1,7 @@
 import { getWeeksOfMonth, findBestWeekForRange } from "./dates";
 import type { FakturaWeek, MiesiącId } from "./types";
 import { orderAndNumberInvoiceSlots } from "./invoice-ordering";
-import { splitAndMigratePremiumInvoice } from "./invoice-premium";
+import { splitMonthInvoiceKinds } from "./invoice-premium";
 
 function isValidWeekIndex(value: unknown, weekCount: number): value is number {
   return Number.isInteger(value) && Number(value) >= 0 && Number(value) < weekCount;
@@ -41,11 +41,11 @@ export function normalizeMonthInvoices(
   miesiac: MiesiącId
 ): FakturaWeek[] {
   const weeks = getWeeksOfMonth(miesiac);
-  const usedIds = new Set<string>();
-  const { regularInvoices, premiumInvoice } = splitAndMigratePremiumInvoice(
+  const { regularInvoices, premiumInvoices } = splitMonthInvoiceKinds(
     savedInvoices ?? [],
     miesiac
   );
+  const usedIds = new Set(premiumInvoices.map(invoice => invoice.id));
 
   const normalized = regularInvoices.map((invoice, arrayIndex) => {
     const weekIndex = getInvoiceWeekIndex(invoice, arrayIndex, miesiac);
@@ -96,7 +96,7 @@ export function normalizeMonthInvoices(
       return { ...invoice, label: displayLabel };
     });
 
-  return [...regularNormalized, premiumInvoice];
+  return [...regularNormalized, ...premiumInvoices];
 }
 
 export function isEmptyInvoiceSlot(invoice: FakturaWeek): boolean {

@@ -1,3 +1,5 @@
+import { incomeTaxForBands } from "./income-tax-money.js";
+
 export function normalizeMonthlyIncomeTaxRatePercent(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const parsed = typeof value === "number"
@@ -14,7 +16,8 @@ export function calculateMonthlyIncomeTaxByRate(
 ): number | null {
   const normalizedRate = normalizeMonthlyIncomeTaxRatePercent(ratePercent);
   if (normalizedRate === null) return null;
-  return Math.round(Math.max(0, taxableIncome) * normalizedRate) / 100;
+  const cents = Math.round(Math.max(0, taxableIncome) * 100);
+  return incomeTaxForBands(cents, Math.round(normalizedRate * 100) / 10_000);
 }
 
 export interface ResolveMonthlyIncomeTaxInput {

@@ -5,7 +5,7 @@ import type {
   PDFImportDiagnosticRow,
   ZlecenieLog,
 } from "./types";
-import { applyInvoiceCorrection, isAdditionalInvoiceRow, orderKey, settleInvoiceRows } from "./invoice-settlement";
+import { applyInvoiceCorrection, invoiceRowKey, isAdditionalInvoiceRow, orderKey, resolveInvoiceOverrides, settleInvoiceRows } from "./invoice-settlement";
 
 import { ARTUR, ARTUR_OLD, NEW_ROSTER_MONTH, RAFAL, ZENIA } from "./logistyk-auta";
 import { ARTUR_INVOICE_NAME, fleetDriverKey, FLEET_DRIVERS } from "./driver-identity";
@@ -47,10 +47,24 @@ function inSelectedRange(pdf: PDFImportData, date: string): boolean {
 }
 
 function automaticId(invoiceId: string, row: PDFImportDiagnosticRow): string {
-  const orderNumber = orderKey(row.orderNumber).replace(/[^A-Z0-9]/g, "");
-  return orderNumber
-    ? `pdf:${orderNumber}`
-    : `pdf:${invoiceId}:${row.date}:${Math.round(Number(row.cost) * 100)}`;
+  const number = orderKey(row.orderNumber).replace(/[^A-Z0-9]/g, "");
+  return number ? `pdf:${number}` : `pdf:${invoiceId}:${row.date}:${Math.round(Number(row.cost) * 100)}`;
+}
+
+function documentDecisions(pdf: PDFImportData) {
+  const rows = pdf.sourceRows?.length ? pdf.sourceRows : [...(pdf.pozycjeUwzglednione ?? []), ...(pdf.pozycjeOdrzucone ?? []), ...(pdf.reviewRows ?? [])];
+  return resolveInvoiceOverrides(rows, pdf.recordOverrides ?? []);
+}
+const ambiguousReason = "Niejednoznaczny historyczny numer zlecenia. Sprawdź pozycję w dokumencie.";
+
+/** A transport order follows its driver across documents and roster/plate changes. */
+export function logisticsOrderKey(order: ZlecenieLog): string | undefined {
+  const number = invoiceRowKey(order.sourceOrderNumber ?? "");
+  return number ? JSON.stringify([normalize(order.kierowca), number]) : undefined;
+}
+
+export function documentOrderKey(order: ZlecenieLog): string {
+  return JSON.stringify([order.sourceInvoiceId, logisticsOrderKey(order) ?? order.id]);
 }
 
 function isDateOnlyNote(value: string): boolean {
@@ -129,12 +143,13 @@ function registerOrder(
   manualReason?: string
 ) {
   const order = buildAutomaticOrder(sourceInvoiceId, sourceFileName, row, auto);
+  const documentKey = documentOrderKey(order);
   const exclusionReason = manualReason || (row.needsReview ? "Odczyt PDF wymaga sprawdzenia" : addonExclusionReason(row));
   if (exclusionReason) {
-    excludedById.set(order.id, { ...order, sourceExclusionReason: exclusionReason });
-    includedById.delete(order.id);
-  } else if (!excludedById.has(order.id)) {
-    includedById.set(order.id, order);
+    excludedById.set(documentKey, { ...order, sourceExclusionReason: exclusionReason });
+    includedById.delete(documentKey);
+  } else if (!excludedById.has(documentKey)) {
+    includedById.set(documentKey, order);
   }
 }
 
@@ -150,29 +165,29 @@ export function extractAutomaticLogisticsOrderResult(
   for (const invoice of invoices) {
     const pdf = invoice.pdfImport;
     if (!pdf) continue;
-    const overrides = pdf.recordOverrides ?? [];
+    const { overrides, ambiguousKeys } = documentDecisions(pdf);
     // The saved list is authoritative, including an explicitly empty list.
     const booked = pdf.pozycjeUwzglednione ?? (pdf.sourceRows && pdf.filters
-      ? settleInvoiceRows(pdf.sourceRows, pdf.filters, overrides).includedRows : []);
+      ? settleInvoiceRows(pdf.sourceRows, pdf.filters, pdf.recordOverrides).includedRows : []);
     const bookedOrders = new Map(booked.filter(isAdditionalInvoiceRow)
-      .map(r => [orderKey(r.orderNumber), r]));
+      .map(r => [invoiceRowKey(r.orderNumber), r]));
     const fallbackRows = settlementMonth !== undefined && settlementMonth >= NEW_ROSTER_MONTH
       ? [...booked, ...(pdf.pozycjeOdrzucone ?? [])] : booked;
     for (const original of (pdf.sourceRows?.length ? pdf.sourceRows : fallbackRows)) {
       const corrected = applyInvoiceCorrection(original, overrides);
       const month = settlementMonth ?? Number(corrected.date?.slice(5, 7));
       const auto = resolveAuto(corrected, month);
-      const key = orderKey(corrected.orderNumber);
+      const key = invoiceRowKey(corrected.orderNumber);
       const isCompanyDriver = auto === ZENIA || auto === RAFAL;
       const sale = isCompanyDriver ? bookedOrders.get(key) : undefined;
       const row = sale ?? corrected;
-      const override = overrides.find(item => orderKey(item.transportOrderId) === key);
+      const override = overrides.find(item => invoiceRowKey(item.transportOrderId) === key);
       const date = row.date ?? "";
       const amount = Number(row.cost);
       if (!isOrderRow(row) || !date || !Number.isFinite(amount) || amount <= 0 || !auto) continue;
       if (!inSelectedRange(pdf, date)) continue;
       const typeMismatch = row.source && pdf.filters?.vehicleType && row.vehicleType !== pdf.filters.vehicleType;
-      if (isCompanyDriver && (!sale || !(pdf.netto > 0)) && !typeMismatch && !row.needsReview && override?.includeInSettlement !== false) continue;
+      if (isCompanyDriver && (!sale || !(pdf.netto > 0)) && !typeMismatch && !row.needsReview && !ambiguousKeys.has(key) && override?.includeInSettlement !== false) continue;
 
       registerOrder(
         includedById,
@@ -181,7 +196,7 @@ export function extractAutomaticLogisticsOrderResult(
         pdf.nazwaPliku,
         row,
         auto,
-        override && !override.includeInSettlement ? override.exclusionReason || "Ręcznie wykluczono"
+        ambiguousKeys.has(key) ? ambiguousReason : override && !override.includeInSettlement ? override.exclusionReason || "Ręcznie wykluczono"
           : typeMismatch ? "Inny typ transportu niż wybrany w rozliczeniu PDF" : undefined
       );
     }
@@ -189,9 +204,10 @@ export function extractAutomaticLogisticsOrderResult(
 
   for (const invoice of dedicatedInvoices) {
     const auto = { plate: invoice.plate, kierowca: invoice.kierowca };
+    const { overrides, ambiguousKeys } = documentDecisions(invoice.pdfImport);
     for (const original of invoice.pdfImport.sourceRows ?? []) {
-      const row = applyInvoiceCorrection(original, invoice.pdfImport.recordOverrides ?? []);
-      const override = invoice.pdfImport.recordOverrides?.find(item => orderKey(item.transportOrderId) === orderKey(row.orderNumber));
+      const row = applyInvoiceCorrection(original, overrides);
+      const override = overrides.find(item => invoiceRowKey(item.transportOrderId) === invoiceRowKey(row.orderNumber));
       const date = row.date ?? "";
       const amount = Number(row.cost);
       if (!isOrderRow(row) || !date || !Number.isFinite(amount) || amount <= 0) continue;
@@ -204,7 +220,8 @@ export function extractAutomaticLogisticsOrderResult(
         invoice.nazwaPliku,
         row,
         auto,
-        override && !override.includeInSettlement ? override.exclusionReason || "Ręcznie wykluczono" : undefined
+        ambiguousKeys.has(invoiceRowKey(row.orderNumber)) ? ambiguousReason :
+          override && !override.includeInSettlement ? override.exclusionReason || "Ręcznie wykluczono" : undefined
       );
     }
   }
@@ -212,8 +229,14 @@ export function extractAutomaticLogisticsOrderResult(
   const sortOrders = (orders: ZlecenieLog[]) => orders.sort(
     (a, b) => a.data.localeCompare(b.data) || a.id.localeCompare(b.id)
   );
+  // Apply exclusions within a document first. Only accepted rows compete across documents.
+  const accepted = new Map<string, ZlecenieLog>();
+  for (const order of includedById.values()) {
+    const key = logisticsOrderKey(order) ?? order.id;
+    if (!accepted.has(key)) accepted.set(key, order);
+  }
   return {
-    included: sortOrders([...includedById.values()]),
+    included: sortOrders([...accepted.values()]),
     excluded: sortOrders([...excludedById.values()]),
   };
 }
@@ -237,8 +260,14 @@ export function splitManualOrderDuplicates(
   manual: ZlecenieLog[],
   automatic: ZlecenieLog[]
 ): { included: ZlecenieLog[]; duplicates: ZlecenieLog[] } {
+  const linked = new Set(manual.map(logisticsOrderKey).filter(k => k !== undefined));
+  const seen = new Set<string>();
   const available = new Map<string, number>();
   for (const order of automatic) {
+    const number = logisticsOrderKey(order);
+    if (number) seen.add(number);
+    // Reserve exact matches before matching anonymous legacy copies by date and amount.
+    if (number && linked.has(number)) continue;
     const key = duplicateKey(order);
     available.set(key, (available.get(key) ?? 0) + 1);
   }
@@ -246,6 +275,12 @@ export function splitManualOrderDuplicates(
   const included: ZlecenieLog[] = [];
   const duplicates: ZlecenieLog[] = [];
   for (const order of manual) {
+    const number = logisticsOrderKey(order);
+    if (number) {
+      (seen.has(number) ? duplicates : included).push(order);
+      seen.add(number);
+      continue;
+    }
     const key = duplicateKey(order);
     const count = available.get(key) ?? 0;
     if (count > 0) {

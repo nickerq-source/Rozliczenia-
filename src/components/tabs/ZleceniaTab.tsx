@@ -15,6 +15,7 @@ import type {
 } from "@/lib/types";
 import { obliczLogistyka, LOGISTYK_START_MONTH, logisticsCurrentMonth } from "@/lib/logistyk";
 import { getLogistykUstawienia } from "@/lib/logistyk-settings";
+import { documentOrderKey } from "@/lib/logistyk-orders";
 import { formatZl, formatZlCaly, parseNum } from "@/lib/business-logic";
 import { POLSKIE_MIESIACE } from "@/lib/dates";
 import { logChange } from "@/lib/audit";
@@ -23,7 +24,7 @@ import { Card, CardTitle } from "../ui/Card";
 import { IconPackage, IconUsers, IconX, IconPlus } from "../ui/icons";
 import { cn } from "@/lib/utils";
 import { LogistykProwizja5Breakdown } from "../LogistykProwizja5Breakdown";
-import { LogistykPdfOrderRow } from "../LogistykPdfOrderRow";
+import { LogistykPdfOrderRow, PriorCommissionOrders } from "../LogistykPdfOrderRow";
 import { LogistykInvoicesPanel } from "../LogistykInvoicesPanel";
 import { LogistykSettingsPanel } from "../LogistykSettingsPanel";
 
@@ -279,6 +280,7 @@ export function ZleceniaTab({
             value={rozliczenie.prowizja12}
           />
           <LogistykProwizja5Breakdown rozliczenie={rozliczenie} details={rozliczenie.rafalProfit} />
+          <PriorCommissionOrders rows={rozliczenie.powtorzoneZlecenia} />
           <Wiersz
             label={`Za auta (${cars.length} × ${formatZl(rozliczenie.ustawienia.bonusZaAuto)})${rozliczenie.ustawienia.liczBonusZaAuta ? "" : " — wyłączone"}`}
             value={rozliczenie.autaBonus}
@@ -332,7 +334,7 @@ export function ZleceniaTab({
         ) : (
           <div>
             {rozliczenie.zleceniaAutomatyczne.map((z) => (
-              <LogistykPdfOrderRow key={z.id} order={z} />
+              <LogistykPdfOrderRow key={documentOrderKey(z)} order={z} />
             ))}
           </div>
         )}
@@ -360,7 +362,7 @@ export function ZleceniaTab({
               const przywrocone = przywroconeOdrzuconeKeys.has(rejectedSourceKey(order));
               return (
                 <LogistykPdfOrderRow
-                  key={order.id}
+                  key={documentOrderKey(order)}
                   order={order}
                   variant="rejected"
                   action={
@@ -424,7 +426,7 @@ export function ZleceniaTab({
         </div>
         {rozliczenie.pominieteDuplikatyReczne.length > 0 && (
           <p className="mb-2 rounded-xl border border-amber-brand/35 bg-amber-brand/10 px-3 py-2 text-[11px] text-amber-brand">
-            {rozliczenie.pominieteDuplikatyReczne.length} ręcznych wpisów ma już odpowiednik w PDF.
+            Pominięte powtórzenia wśród ręcznych wpisów: {rozliczenie.pominieteDuplikatyReczne.length}.
             Pozostają widoczne do usunięcia, ale nie są liczone drugi raz.
           </p>
         )}

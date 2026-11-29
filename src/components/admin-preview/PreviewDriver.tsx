@@ -44,7 +44,7 @@ export function PreviewDriver({ driver, part, onPart, month, dane, months, avail
   const isTrial = driver === "rafal";
   const salary = obliczWynagrodzenie(month, dane.dni, months);
   const result = obliczWynikMiesiaca(month, dane, settings, months);
-  const entries = previewDriverEntries(dane, driver);
+  const entries = previewDriverEntries(dane, driver, settings);
   const days = getDniMiesiaca(month);
   const trialComplete = drafts.length > 0 && drafts.every(d => previewDayNet(d) !== null);
   const trialNet = trialComplete ? sumMoney(drafts.map(d => previewDayNet(d)!)) : null;
@@ -144,8 +144,9 @@ export function PreviewDriver({ driver, part, onPart, month, dane, months, avail
     {part === "faktury" && <>
       <h2>Pozycje kierowcy z faktur</h2>
       {line("Zapisane, przypisane pozycje · netto", entries.invoices.length ? formatZl(entries.assignedNet) : "Brak przypisania")}
-      <p className="pv-muted">Tylko uwzględnione pozycje z nazwiskiem kierowcy. To przychód firmy, nie wypłata kierowcy ani pełna kwota wspólnej faktury.</p>
+      <p className="pv-muted">Pozycje przypisane kierowcy{driver === "zenia" ? " i premie Żeni" : ""}. To przychód firmy, nie wypłata kierowcy.</p>
       {entries.invoices.map(group => <details key={group.invoice.id}><summary>{group.invoice.label}<strong>{formatZl(group.netto)} netto</strong></summary>
+        {group.premiumNet !== 0 && <div className="pv-source-entry"><strong>Premia Żeni</strong><p>{group.invoice.opisPremiowanej}</p><span>{formatZl(group.premiumNet)} netto</span></div>}
         {group.rows.map((row, index) => <div key={`${row.orderNumber}-${index}`} className="pv-source-entry"><strong>{row.date ?? "Brak daty"} · {row.orderNumber}</strong><p>{row.additionalDescription || row.notes || row.route || "Brak opisu"}</p><span>{formatZl(row.cost)} netto</span></div>)}
         {group.additions.map(row => <div key={row.id} className="pv-source-entry"><strong>{row.date} · dodatek ręczny</strong><p>{row.description || row.type}</p><span>{formatZl(row.netto)} netto</span></div>)}
       </details>)}

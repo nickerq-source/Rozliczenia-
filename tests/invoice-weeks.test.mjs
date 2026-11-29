@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { orderAndNumberInvoiceSlots } from "../src/lib/invoice-ordering.ts";
-import { splitAndMigratePremiumInvoice } from "../src/lib/invoice-premium.ts";
+import { splitMonthInvoiceKinds } from "../src/lib/invoice-premium.ts";
 
 test("zajęte faktury przesuwa przed puste miejsca i numeruje bez luk", () => {
   const normalized = orderAndNumberInvoiceSlots([
@@ -19,27 +19,19 @@ test("zajęte faktury przesuwa przed puste miejsca i numeruje bez luk", () => {
   assert.equal(normalized[0].weekIndex, 2);
 });
 
-test("stare kwoty premiowane migruje do jednej osobnej faktury", () => {
-  const result = splitAndMigratePremiumInvoice([
+test("stare premie pozostają na oryginalnych dokumentach z ich stawką VAT", () => {
+  const result = splitMonthInvoiceKinds([
     { id: "w10-0", label: "Faktura 1", kwota: 1_000, premiowanaKwotaNetto: 120, vatRate: 0.08 },
     { id: "w10-1", label: "Faktura 2", kwota: 2_000, premiowanaKwotaNetto: 80 },
   ], 10);
 
   assert.equal(result.regularInvoices.length, 2);
-  assert.equal("premiowanaKwotaNetto" in result.regularInvoices[0], false);
-  assert.deepEqual(result.premiumInvoice, {
-    id: "premium-10",
-    label: "Faktura premiowana",
-    kwota: 200,
-    rodzaj: "premiowana",
-    opisPremiowanej: undefined,
-    amountMode: "netto",
-    vatRate: 0.08,
-  });
+  assert.deepEqual(result.regularInvoices.map(f => [f.premiowanaKwotaNetto, f.vatRate]), [[120, 0.08], [80, undefined]]);
+  assert.deepEqual(result.premiumInvoices.map(f => f.kwota), [0]);
 });
 
 test("faktura premiowana zachowuje opis i pozostaje ostatnią pozycją", () => {
-  const split = splitAndMigratePremiumInvoice([
+  const split = splitMonthInvoiceKinds([
     { id: "premium-8", label: "Faktura premiowana", kwota: 350, rodzaj: "premiowana", opisPremiowanej: "Premia za sierpień " },
     { id: "w8-2", label: "Faktura 3", kwota: 1_000, weekIndex: 2 },
     { id: "w8-0", label: "Faktura 1", kwota: 0, weekIndex: 0 },
@@ -49,7 +41,7 @@ test("faktura premiowana zachowuje opis i pozostaje ostatnią pozycją", () => {
     empty: invoice.kwota === 0,
     sourceOrder: index,
   })));
-  const all = [...regular, split.premiumInvoice];
+  const all = [...regular, ...split.premiumInvoices];
 
   assert.equal(all[0].id, "w8-2");
   assert.equal(all.at(-1).id, "premium-8");
@@ -57,13 +49,14 @@ test("faktura premiowana zachowuje opis i pozostaje ostatnią pozycją", () => {
 });
 
 test("ponowna normalizacja faktury premiowanej nie podwaja kwoty", () => {
-  const first = splitAndMigratePremiumInvoice([
+  const first = splitMonthInvoiceKinds([
     { id: "premium-9", label: "Faktura premiowana", kwota: 425.5, rodzaj: "premiowana" },
   ], 9);
-  const second = splitAndMigratePremiumInvoice([
+  const second = splitMonthInvoiceKinds([
     ...first.regularInvoices,
-    first.premiumInvoice,
+    ...first.premiumInvoices,
   ], 9);
 
-  assert.equal(second.premiumInvoice.kwota, 425.5);
+  assert.deepEqual(second.premiumInvoices, first.premiumInvoices);
+  assert.equal(second.premiumInvoices[0].kwota, 425.5);
 });

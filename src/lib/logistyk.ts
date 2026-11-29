@@ -17,6 +17,7 @@ import { calculateLogisticsProfitShare } from "./logistyk-calculation";
 import { DOMYSLNE_USTAWIENIA_LOGISTYKA, getLogistykUstawienia } from "./logistyk-settings";
 import {
   extractAutomaticLogisticsOrderResult,
+  logisticsOrderKey,
   splitManualOrderDuplicates,
 } from "./logistyk-orders";
 
@@ -51,6 +52,7 @@ export interface RozliczenieLogistyka {
   zleceniaAutomatyczne: ZlecenieLog[];
   wykluczoneDodatkiAutomatyczne: ZlecenieLog[];
   pominieteDuplikatyReczne: ZlecenieLog[];
+  powtorzoneZlecenia: { numer: string; kierowca: string; miesiacPierwszy: MiesiącId }[];
   zleceniaNettoRazem: number;
   zleceniaZeniNetto: number;
   prowizja12: number;
@@ -59,14 +61,15 @@ export interface RozliczenieLogistyka {
   zleceniaRafalaOdjeteOdPodstawy?: number;
   rafalProfit?: ReturnType<typeof rafalProfitForLogistics>; // Admin only: never send costs/payroll to the logistics role.
   podstawa5: number;
+  premiaSzacunkowa: boolean;
   prowizja5: number;
   autaBonus: number; // 600
   razem: number;
 }
 
-export type LogisticsProfit = Pick<RozliczenieLogistyka, "naCzysto" | "zleceniaZeniOdjeteOdPodstawy" | "zleceniaRafalaOdjeteOdPodstawy" | "podstawa5" | "prowizja5">;
+export type LogisticsProfit = Pick<RozliczenieLogistyka, "naCzysto" | "zleceniaZeniOdjeteOdPodstawy" | "zleceniaRafalaOdjeteOdPodstawy" | "podstawa5" | "prowizja5" | "premiaSzacunkowa">;
 type PublicMonth = Pick<RozliczenieLogistyka, "miesiac" | "ustawienia" | "zleceniaReczneDoRozliczenia" |
-  "zleceniaAutomatyczne" | "wykluczoneDodatkiAutomatyczne" | "zleceniaNettoRazem" | "prowizja12" | "autaBonus" | "razem"> & {
+  "zleceniaAutomatyczne" | "wykluczoneDodatkiAutomatyczne" | "powtorzoneZlecenia" | "zleceniaNettoRazem" | "prowizja12" | "autaBonus" | "razem"> & {
   perAuto: (Omit<LogistykAutoRozliczenie, "prowizja5"> & { prowizja5?: number })[];
   prognoza: boolean;
   nalezneNarastajaco: number;
@@ -84,10 +87,11 @@ export function logisticsStatement(data: WorkspaceData, biezacy = logisticsCurre
   let razemOkres = 0;
   let prognozaRoczna = 0;
   const miesiace: PublicLogisticsMonth[] = [];
+  const prior = new Map<string, MiesiącId>();
   for (const month of MIESIACE_ZAKRESU) {
     if (month < LOGISTYK_START_MONTH) continue;
-    const r = obliczLogistyka(data, month);
-    if (!r.razem && !r.zleceniaNettoRazem && !r.zleceniaReczne.length) continue;
+    const r = settleLogisticsMonth(data, month, monthOrders(data, month, prior));
+    if (!r.razem && !r.zleceniaNettoRazem && !r.zleceniaReczne.length && !r.powtorzoneZlecenia.length) continue;
     const prognoza = month > biezacy;
     if (!prognoza) razemOkres = r2(razemOkres + r.razem);
     prognozaRoczna = r2(prognozaRoczna + r.razem);
@@ -98,8 +102,9 @@ export function logisticsStatement(data: WorkspaceData, biezacy = logisticsCurre
       zleceniaReczneDoRozliczenia: r.zleceniaReczneDoRozliczenia, zleceniaAutomatyczne: r.zleceniaAutomatyczne,
       wykluczoneDodatkiAutomatyczne: r.wykluczoneDodatkiAutomatyczne, zleceniaNettoRazem: r.zleceniaNettoRazem,
       prowizja12: r.prowizja12, autaBonus: r.autaBonus, razem: r.razem,
+      powtorzoneZlecenia: r.powtorzoneZlecenia,
       perAuto: r.perAuto.map(({ prowizja5, ...auto }) => showProfit ? { ...auto, prowizja5 } : auto),
-      ...(showProfit ? { naCzysto: r.naCzysto, podstawa5: r.podstawa5, prowizja5: r.prowizja5,
+      ...(showProfit ? { naCzysto: r.naCzysto, podstawa5: r.podstawa5, prowizja5: r.prowizja5, premiaSzacunkowa: r.premiaSzacunkowa,
         zleceniaZeniOdjeteOdPodstawy: r.zleceniaZeniOdjeteOdPodstawy,
         ...(r.zleceniaRafalaOdjeteOdPodstawy !== undefined ? { zleceniaRafalaOdjeteOdPodstawy: r.zleceniaRafalaOdjeteOdPodstawy } : {}) } : {}),
     });
@@ -107,7 +112,7 @@ export function logisticsStatement(data: WorkspaceData, biezacy = logisticsCurre
   return { miesiace, biezacy, razemOkres, prognozaRoczna };
 }
 
-export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): RozliczenieLogistyka {
+function monthOrders(data: WorkspaceData, miesiac: MiesiącId, prior: Map<string, MiesiącId>) {
   const dane = data.miesiace?.[miesiac];
   const ustawienia = getLogistykUstawienia(dane?.logistykUstawienia);
   const reczne = (dane?.zleceniaLog ?? []).filter((z) => parseNum(z.wartoscNetto) > 0).map(z => orderForPeriod(z, miesiac));
@@ -116,12 +121,36 @@ export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): Rozli
     dane?.faktury ?? [],
     fakturyDamiana, miesiac
   );
-  const automatyczne = automaticResult.included;
-  const wykluczoneDodatkiAutomatyczne = automaticResult.excluded;
-  const {
-    included: reczneDoRozliczenia,
-    duplicates: pominieteDuplikatyReczne,
-  } = splitManualOrderDuplicates(reczne, automatyczne);
+  const manual = splitManualOrderDuplicates(reczne, automaticResult.included);
+  const powtorzoneZlecenia: RozliczenieLogistyka["powtorzoneZlecenia"] = [];
+  const notPreviouslyCommissioned = (order: ZlecenieLog) => {
+    const key = logisticsOrderKey(order);
+    if (!key) return true;
+    const previous = prior.get(key);
+    if (previous !== undefined) {
+      powtorzoneZlecenia.push({ numer: order.sourceOrderNumber!, kierowca: order.kierowca, miesiacPierwszy: previous });
+      return false;
+    }
+    if (ustawienia.liczProwizjeZlecen && ustawienia.prowizjaZlecenProcent > 0) prior.set(key, miesiac);
+    return true;
+  };
+  return { ustawienia, reczne, automatyczne: automaticResult.included.filter(notPreviouslyCommissioned),
+    reczneDoRozliczenia: manual.included.filter(notPreviouslyCommissioned), pominieteDuplikatyReczne: manual.duplicates,
+    wykluczoneDodatkiAutomatyczne: automaticResult.excluded, powtorzoneZlecenia };
+}
+
+export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): RozliczenieLogistyka {
+  const prior = new Map<string, MiesiącId>();
+  for (const m of MIESIACE_ZAKRESU) {
+    if (m >= miesiac) break;
+    if (m >= LOGISTYK_START_MONTH && data.miesiace[m]) monthOrders(data, m, prior);
+  }
+  return settleLogisticsMonth(data, miesiac, monthOrders(data, miesiac, prior));
+}
+
+function settleLogisticsMonth(data: WorkspaceData, miesiac: MiesiącId, orders: ReturnType<typeof monthOrders>): RozliczenieLogistyka {
+  const dane = data.miesiace?.[miesiac];
+  const { ustawienia, reczne, automatyczne, reczneDoRozliczenia, pominieteDuplikatyReczne, wykluczoneDodatkiAutomatyczne, powtorzoneZlecenia } = orders;
 
   // Zlecenia Żeni z faktur (automatycznie) — suma netto + liczba z importu PDF.
   let zeniNetto = 0;
@@ -209,6 +238,7 @@ export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): Rozli
     zleceniaAutomatyczne: automatyczne,
     wykluczoneDodatkiAutomatyczne,
     pominieteDuplikatyReczne,
+    powtorzoneZlecenia,
     zleceniaNettoRazem,
     zleceniaZeniNetto: zeniNetto,
     prowizja12,
@@ -216,6 +246,7 @@ export function obliczLogistyka(data: WorkspaceData, miesiac: MiesiącId): Rozli
     zleceniaZeniOdjeteOdPodstawy,
     ...(rafalProfit ? { rafalProfit, zleceniaRafalaOdjeteOdPodstawy: rafalProfit.ordersNet } : {}),
     podstawa5,
+    premiaSzacunkowa: prowizjaNaCzystoRate > 0 && tax.rafal.incomplete,
     prowizja5,
     autaBonus,
     razem: r2(prowizja12 + prowizja5 + autaBonus),

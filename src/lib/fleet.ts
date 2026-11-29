@@ -70,6 +70,11 @@ export function fleetDayNet(day: FleetDay): number | null {
   if (day.status === "praca_zlecenia" && day.ordersNet === null) return null;
   return sumMoney([day.courses * RAFAL_KOLKO, day.status === "praca_zlecenia" ? day.ordersNet ?? 0 : 0]);
 }
+
+/** An unknown order supplement does not cancel the courses already earned. */
+export function knownFleetDayNet(day: FleetDay): number {
+  return fleetDayNet(day) ?? (day.status === "praca_zlecenia" ? day.courses * RAFAL_KOLKO : 0);
+}
 export function rafalPayrollSettings(monthId: number, month: Pick<DaneMiesiaca, "rafal">): RafalPayrollSettings {
   return month.rafal?.payrollSettings ?? {
     ...DEFAULT_MINIMUM_PAYROLL,
@@ -88,7 +93,7 @@ export function rafalMonthCost(monthId: number, month: Pick<DaneMiesiaca, "rafal
   const payroll: RafalPayroll | undefined = !settings.enabled ? undefined
     : minimumCalculation ? { ...minimumCalculation, deductibleThisMonth: settings.deductibleThisMonth }
     : month.rafal?.payroll;
-  const calculated = sumMoney(days.map(day => fleetDayNet(day) ?? 0));
+  const calculated = sumMoney(days.map(knownFleetDayNet));
   const charges = payroll ? sumMoney([payroll.employeeIncomeTax, payroll.employeeHealth, payroll.employeeSocial, payroll.employerContributions, payroll.otherDeductions]) : 0;
   const payrollNet = payroll?.net ?? 0;
   // Payslip net is part of the accrued payout, not a cap or an extra payment.

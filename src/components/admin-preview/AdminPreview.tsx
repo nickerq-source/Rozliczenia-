@@ -93,7 +93,7 @@ export function AdminPreview({ source, updatedAt, live }: { source: WorkspaceDat
   const available = source.miesiace?.[month] != null;
   const invoices = dane.faktury.filter(f => f.pdfImport || f.kwota > 0 || (f.premiowanaKwotaNetto ?? 0) > 0 || f.opisPremiowanej);
   const activeInvoice = invoices.find(f => f.id === location.invoice);
-  const driverGroups = activeInvoice?.pdfImport ? invoiceDriverGroups(savedInvoicePreview(activeInvoice.pdfImport)) : [];
+  const driverGroups = activeInvoice?.pdfImport ? invoiceDriverGroups(savedInvoicePreview(activeInvoice.pdfImport), "booked") : [];
   const legacyUrl = (tab: string) => `/admin?miesiac=${month}&zakladka=${tab}`;
   const go = (target: PreviewSection, title: string, subtitle?: string, patch?: Partial<PreviewLocation>) =>
     <button className="pv-list-row" onClick={() => navigate({ section: target, invoice: null, ...patch })}>

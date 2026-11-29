@@ -38,7 +38,7 @@ type Props = {
 };
 export function DriverWorkspace({ data, month, driver, view, onView, token, userName, status, busy, updateMonth, updateWorkspace, save, savePending, calendar, focus, onCompany }: Props) {
   const all = data.miesiace[month] ?? domyslneDaneMiesiaca(month);
-  const settings = getUstawienia(data);
+  const settings = getUstawienia(data, month);
   const vehicles = driverVehicleHistory(data, driver);
   const [selectedVehicle, setSelectedVehicle] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("pojazd") ?? "");
   const vehicle = vehicles.find(v => v.id === selectedVehicle) ?? vehicles[0];

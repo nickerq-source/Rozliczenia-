@@ -34,7 +34,8 @@ export function PodatkiDoZaplatyTab({
   const { months: podatki, through: miesiac } = period;
   const [legacy, setLegacy] = useState(false);
   const wybrany = podatki.at(-1)!;
-  const wynik = obliczWynikMiesiaca(miesiac, data.miesiace[miesiac] ?? domyslneDaneMiesiaca(miesiac), getUstawienia(data), data.miesiace);
+  const archived = data.archivedTaxClosings?.filter(entry => entry.month === miesiac);
+  const wynik = obliczWynikMiesiaca(miesiac, data.miesiace[miesiac] ?? domyslneDaneMiesiaca(miesiac), getUstawienia(data, miesiac), data.miesiace);
   const wiersze = useMemo(() => {
     return podatki
       .map((p) => {
@@ -65,6 +66,13 @@ export function PodatkiDoZaplatyTab({
         onClick={() => setLegacy(previous)} className={cn("min-h-10 rounded-md px-2 text-sm font-semibold", legacy === previous ? "bg-surface2 text-amber-brand" : "text-dim")}>
         {previous ? "Poprzedni widok" : "Rozliczenie transportu"}</button>)}
     </div>
+    {!!archived?.length && <details className="rounded-lg border border-line bg-surface p-3 text-sm">
+      <summary className="cursor-pointer font-semibold">Poprzednie zamknięcia: {POLSKIE_MIESIACE[miesiac]}</summary>
+      <ul className="mt-2 space-y-2">{archived.map((entry, index) => <li key={index} className="flex flex-wrap justify-between gap-2">
+        <span>Przed odblokowaniem {new Date(entry.reopenedAt).toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw" })}</span>
+        <strong>{entry.closed.rozliczenie ? formatZl(companyTaxLiabilities(entry.closed.rozliczenie.tax)) : "Brak historycznej kwoty"}</strong>
+      </li>)}</ul>
+    </details>}
     {!legacy ? <TransportTaxPanel key={miesiac} tax={wybrany} result={wynik} entries={data.ownerTransfers?.[miesiac]}
       busy={busy} save={saveTransfer} legacyPaid={!!data.podatkiOplacone?.[miesiac]?.oplacono} /> : <>
     <CompanyTaxSummary tax={wybrany} result={wynik} />

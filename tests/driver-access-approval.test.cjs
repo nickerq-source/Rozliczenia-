@@ -147,6 +147,7 @@ test("admin decisions: unauthorised, stale, lost CAS and audit failure never sen
     "@/lib/supabase-server": { getSessionProfile: () => ({ ...p, role }), getServerSupabase: () => ({ from: () => q }) },
     "@/lib/supabase-admin": { getAdminSupabase: () => ({ rpc(name, args) { assert.equal(name, "commit_driver_decision"); assert.equal(args.p_actor, p.id); commits++; return saved; } }) },
     "@/lib/driver-approval": require("../src/lib/driver-approval.ts"),
+    "@/lib/closed-periods": require("../src/lib/closed-periods.ts"),
     "@/lib/scoped-push": { pushRecordedDecision: async () => { pushes++; } },
   });
   const post = revision => route.POST({ json: () => ({ command: fuel, revision }) });

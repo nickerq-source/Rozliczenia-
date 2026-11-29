@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { formatZl } from "@/lib/business-logic";
 import type { ZlecenieLog } from "@/lib/types";
+import type { RozliczenieLogistyka } from "@/lib/logistyk";
+import { POLSKIE_MIESIACE } from "@/lib/dates";
 import { IconChevronDown } from "./ui/icons";
 
 const ddmm = (iso: string) =>
@@ -8,6 +10,14 @@ const ddmm = (iso: string) =>
 
 function isDateOnlyNote(value: string | undefined): boolean {
   return /^\d{1,2}[./-]\d{1,2}[.,]?(?:\s*[-–—,])?$/.test(String(value ?? "").trim());
+}
+
+export function PriorCommissionOrders({ rows }: { rows: RozliczenieLogistyka["powtorzoneZlecenia"] }) {
+  if (!rows.length) return null;
+  return <details className="my-2 text-xs text-dim">
+    <summary className="cursor-pointer">Zlecenia rozliczone wcześniej: {rows.length}</summary>
+    <ul>{rows.map(row => <li key={JSON.stringify(row)}>{row.numer} · {row.kierowca} · {POLSKIE_MIESIACE[row.miesiacPierwszy]} 2026</li>)}</ul>
+  </details>;
 }
 
 export function LogistykPdfOrderRow({

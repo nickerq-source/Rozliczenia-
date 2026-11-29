@@ -8,7 +8,8 @@ import { notifyScoped } from "@/lib/scoped-push";
 import { getUstawienia } from "@/lib/tax";
 import { uploadParagon, removeParagon } from "@/lib/storage";
 import { formatZlCaly, parseNum } from "@/lib/business-logic";
-import { MIESIACE_ZAKRESU, POLSKIE_MIESIACE, ROK } from "@/lib/dates";
+import { MIESIACE_ZAKRESU, POLSKIE_MIESIACE } from "@/lib/dates";
+import { fuelDocumentPeriod } from "@/lib/fuel-document-period";
 import {
   recalculateFuelChain,
 } from "@/lib/recalculate-fuel-chain";
@@ -42,28 +43,6 @@ function validPositiveNumber(v: unknown): number | undefined {
 
 function validMileage(v: unknown): number | undefined {
   return typeof v === "number" && isFinite(v) && v > 0 ? Math.round(v * 10) / 10 : undefined;
-}
-
-function inMainAccountingRange(iso: string): boolean {
-  return iso >= `${ROK}-06-01` && iso <= `${ROK}-12-31`;
-}
-
-/** Akceptujemy rok ROK (2026) i późniejsze; rok wcześniejszy → ROK. */
-function korygujRok(iso: string): string {
-  return parseInt(iso.slice(0, 4), 10) < ROK ? `${ROK}${iso.slice(4)}` : iso;
-}
-
-function monthFromIso(iso: string): MiesiącId {
-  const raw = Number(iso.slice(5, 7)) as MiesiącId;
-  return MIESIACE_ZAKRESU.includes(raw as (typeof MIESIACE_ZAKRESU)[number]) ? raw : 6;
-}
-
-function normalizeAccountingMonth(raw: unknown, iso: string): MiesiącId {
-  const value = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
-  if (Number.isInteger(value) && MIESIACE_ZAKRESU.includes(value as (typeof MIESIACE_ZAKRESU)[number])) {
-    return value as MiesiącId;
-  }
-  return monthFromIso(iso);
 }
 
 function ownFuelView(data: WorkspaceData, id: string, driver: DriverId) {
@@ -244,17 +223,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Podaj kwotę tankowania." }, { status: 400 });
   }
 
-  // Data z paragonu/faktury. Stare daty nie blokują zapisu — trafiają jako
-  // historyczne pending do decyzji admina. Rok zawsze korygujemy na ROK.
-  const iso = korygujRok(
-    typeof body.data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.data)
-      ? body.data
-      : new Date().toISOString().slice(0, 10)
-  );
-  const isHistorical = !inMainAccountingRange(iso);
-  const accountingMonth = isHistorical ? normalizeAccountingMonth(body.accountingMonth, iso) : monthFromIso(iso);
-  const accountingYear = ROK;
-  const includeInReports = isHistorical ? false : true;
+  const period = fuelDocumentPeriod(body.data ?? new Date().toISOString().slice(0, 10), body.accountingMonth);
+  if (!period) return NextResponse.json({ error: "Nieprawidłowa data dokumentu." }, { status: 400 });
+  const { iso, isHistorical, accountingMonth, accountingYear, includeInReports } = period;
   const miesiac = accountingMonth;
 
   const litry =
@@ -473,15 +444,9 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Możesz edytować tylko tankowania do sprawdzenia." }, { status: 403 });
   }
 
-  const iso = korygujRok(
-    typeof body.data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.data)
-      ? body.data
-      : wpis.expenseDate ?? wpis.data
-  );
-  const isHistorical = !inMainAccountingRange(iso);
-  const accountingMonth = isHistorical ? normalizeAccountingMonth(wpis.accountingMonth, iso) : monthFromIso(iso);
-  const accountingYear = ROK;
-  const includeInReports = isHistorical ? false : true;
+  const period = fuelDocumentPeriod(body.data ?? wpis.expenseDate ?? wpis.data, wpis.accountingMonth);
+  if (!period) return NextResponse.json({ error: "Nieprawidłowa data dokumentu." }, { status: 400 });
+  const { iso, isHistorical, accountingMonth, accountingYear, includeInReports } = period;
   const koszt =
     typeof body.koszt === "number" && isFinite(body.koszt) && body.koszt > 0
       ? Math.round(body.koszt * 100) / 100

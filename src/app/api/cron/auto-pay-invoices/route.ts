@@ -4,15 +4,13 @@ import { cronAuthorized, notifyWorkspace } from "@/lib/cron";
 import { DaneMiesiaca, MiesiącId, WorkspaceData } from "@/lib/types";
 import { MIESIACE_ZAKRESU } from "@/lib/dates";
 import { getInvoiceWeekIndex } from "@/lib/invoice-weeks";
+import { isNewlyOverdue } from "@/lib/invoice-payment-status";
+import { transferDate } from "@/lib/owner-transfers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * Auto-opłata faktur (Vercel Cron, codziennie rano):
- * faktura ze statusem != oplacona i datą wystawienia starszą niż 21 dni
- * → status = oplacona + audit + push.
- */
+// Keep the deployed cron URL; only an administrator can confirm receipt of money.
 export async function GET(req: NextRequest) {
   if (!cronAuthorized(req)) {
     return NextResponse.json({ error: "Brak autoryzacji" }, { status: 401 });
@@ -27,7 +25,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: false, error: error?.message }, { status: 500 });
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = transferDate();
     let changed = 0;
 
     for (const ws of workspaces) {
@@ -37,23 +35,14 @@ export async function GET(req: NextRequest) {
 
       for (const m of MIESIACE_ZAKRESU) {
         const dane = wsData.miesiace?.[m as MiesiącId] as DaneMiesiaca | undefined;
-        if (!dane?.faktury) continue;
+        if (!dane?.faktury || dane.zamkniety?.locked) continue;
 
         dane.faktury = dane.faktury.map((f, i) => {
-          if (!f?.issueDate || f.status === "oplacona") return f;
+          if (!isNewlyOverdue(f, today)) return f;
           const weekNumber = getInvoiceWeekIndex(f, i, m as MiesiącId) + 1;
-
-          // payment_date = issueDate + 21 dni
-          const due = new Date(f.issueDate + "T12:00:00");
-          due.setDate(due.getDate() + 21);
-          const dueISO = due.toISOString().slice(0, 10);
-
-          if (dueISO <= today) {
-            dirty = true;
-            events.push({ id: f.id, status: f.status, weekNumber });
-            return { ...f, status: "oplacona" as const };
-          }
-          return f;
+          dirty = true;
+          events.push({ id: f.id, status: f.status, weekNumber });
+          return { ...f, status: "opozniona" as const };
         });
       }
 
@@ -66,9 +55,9 @@ export async function GET(req: NextRequest) {
         if (!saved.data) continue;
         changed += events.length;
         for (const event of events) {
-          const description = `Faktura (tydzień ${event.weekNumber}) automatycznie oznaczona jako opłacona (21 dni)`;
-          await admin.from("audit_log").insert({ workspace_id: ws.id, user_name: "system", action: "faktura_oplacona_auto", entity: "invoice", entity_id: event.id, old_value: { status: event.status }, new_value: { status: "oplacona" }, description });
-          await notifyWorkspace(ws.id, "faktura_oplacona", description).catch(() => {});
+          const description = `Minął termin płatności faktury (tydzień ${event.weekNumber}). Sprawdź wpływ na konto.`;
+          await admin.from("audit_log").insert({ workspace_id: ws.id, user_name: "system", action: "faktura_po_terminie", entity: "invoice", entity_id: event.id, old_value: { status: event.status }, new_value: { status: "opozniona" }, description });
+          await notifyWorkspace(ws.id, "faktura_po_terminie", description).catch(() => {});
         }
       }
     }

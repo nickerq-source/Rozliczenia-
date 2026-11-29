@@ -1,7 +1,7 @@
 import type { PDFDocumentCheck, PDFImportDiagnosticRow, PDFImportFilter, PDFRecordOverride } from "./types";
 import { ARTUR_INVOICE_NAME, fleetDriverKey, matchesInvoiceDriver, sharedInvoiceDrivers } from "./driver-identity";
 
-export const INVOICE_PARSER_VERSION = "zabka-columns-v2";
+export const INVOICE_PARSER_VERSION = "zabka-columns-v3";
 
 export function invoiceText(value: string | null | undefined): string {
   return (value ?? "").replace(/\s+/g, " ").trim().toUpperCase();
@@ -9,6 +9,34 @@ export function invoiceText(value: string | null | undefined): string {
 
 export function orderKey(value: string): string {
   return invoiceText(value).replace(/\s/g, "").replace(/\/[DI]$/, "");
+}
+
+/** Sales decisions address the printed source number, including its /D or /I suffix. */
+export function invoiceRowKey(value: string): string {
+  return invoiceText(value).replace(/\s/g, "");
+}
+
+/** Only an unambiguous historical base number can identify a printed row. Exact decisions take precedence. */
+export function resolveInvoiceOverrides(rows: PDFImportDiagnosticRow[], overrides: PDFRecordOverride[]) {
+  const byBase = new Map<string, string[]>();
+  for (const row of rows) {
+    const key = invoiceRowKey(row.orderNumber), base = orderKey(key);
+    const group = byBase.get(base);
+    if (group) group.push(key); else byBase.set(base, [key]);
+  }
+  const explicit = new Set(overrides.map(o => invoiceRowKey(o.transportOrderId)).filter(k => orderKey(k) !== k));
+  const ambiguousKeys = new Set<string>();
+  const resolved: PDFRecordOverride[] = [];
+  for (const o of overrides) {
+    const key = invoiceRowKey(o.transportOrderId), matches = byBase.get(key);
+    if (orderKey(key) !== key || !matches?.length) { resolved.push(o); continue; }
+    if (matches.length === 1) {
+      if (!explicit.has(matches[0])) resolved.push(matches[0] === key ? o : { ...o, transportOrderId: matches[0] });
+    } else {
+      for (const full of matches) if (!explicit.has(full)) ambiguousKeys.add(full);
+    }
+  }
+  return { overrides: resolved, ambiguousKeys };
 }
 
 export function invoiceDate(value: string | null | undefined): string | null {
@@ -58,7 +86,7 @@ export function isAdditionalInvoiceRow(row: PDFImportDiagnosticRow): boolean {
 }
 
 export function applyInvoiceCorrection(row: PDFImportDiagnosticRow, overrides: PDFRecordOverride[]): PDFImportDiagnosticRow {
-  const override = overrides.find(item => orderKey(item.transportOrderId) === orderKey(row.orderNumber));
+  const override = overrides.find(item => invoiceRowKey(item.transportOrderId) === invoiceRowKey(row.orderNumber));
   if (!override?.correction) return { ...row, manuallyOverridden: !!override };
   const corrected = { ...row, ...override.correction, manuallyOverridden: true };
   const valid = !!corrected.driverName.trim() && /^\d+\/\d+$/.test(corrected.vehicleType) &&
@@ -80,10 +108,25 @@ export function settleInvoiceRows(sourceRows: PDFImportDiagnosticRow[], filters:
   const includedRows: PDFImportDiagnosticRow[] = [];
   const rejectedRows: PDFImportDiagnosticRow[] = [];
   const reviewRows: PDFImportDiagnosticRow[] = [];
-  const duplicateKeys = new Set(sourceRows.filter((row, index) => sourceRows.findIndex(other => orderKey(other.orderNumber) === orderKey(row.orderNumber)) !== index).map(row => orderKey(row.orderNumber)));
+  const decisions = resolveInvoiceOverrides(sourceRows, overrides);
+  const seen = new Set<string>();
+  const duplicateKeys = new Set<string>();
+  for (const row of sourceRows) {
+    const key = invoiceRowKey(row.orderNumber);
+    if (seen.has(key)) duplicateKeys.add(key);
+    seen.add(key);
+  }
   for (const original of sourceRows) {
-    const row = applyInvoiceCorrection(original, overrides);
-    const override = overrides.find(item => orderKey(item.transportOrderId) === orderKey(row.orderNumber));
+    if (duplicateKeys.has(invoiceRowKey(original.orderNumber))) {
+      reviewRows.push({ ...original, needsReview: true, reason: "Identyczny pełny numer występuje kilka razy. Potrzebny jest PDF z jednoznacznymi numerami pozycji." });
+      continue;
+    }
+    if (decisions.ambiguousKeys.has(invoiceRowKey(original.orderNumber))) {
+      reviewRows.push({ ...original, needsReview: true, reason: "Starsza decyzja bez /D lub /I jest niejednoznaczna. Potwierdź albo wyklucz tę konkretną pozycję." });
+      continue;
+    }
+    const row = applyInvoiceCorrection(original, decisions.overrides);
+    const override = decisions.overrides.find(item => invoiceRowKey(item.transportOrderId) === invoiceRowKey(row.orderNumber));
     const problems: string[] = [];
     if (row.needsReview) problems.push(...(row.parseWarnings?.length ? row.parseWarnings : ["niejednoznaczny odczyt kolumn"]));
     if (!row.driverName.trim()) problems.push("brak kierowcy");
@@ -91,7 +134,6 @@ export function settleInvoiceRows(sourceRows: PDFImportDiagnosticRow[], filters:
     if (!invoiceDate(row.date)) problems.push("brak poprawnej daty załadunku");
     if (!Number.isFinite(row.cost) || row.cost < 0) problems.push("nieprawidłowa kwota");
     if (!Number.isFinite(row.km) || row.km < 0) problems.push("nieprawidłowe km");
-    if (duplicateKeys.has(orderKey(row.orderNumber))) problems.push("powtórzony numer zlecenia w PDF");
     const shared = filters.driverPolicy === "shared-fleet";
     const artur = fleetDriverKey(row.driverName) === ARTUR_INVOICE_NAME;
     if (shared && !artur && !matchesInvoiceDriver(row.driverName, sharedInvoiceDrivers())) {
@@ -103,7 +145,8 @@ export function settleInvoiceRows(sourceRows: PDFImportDiagnosticRow[], filters:
       reviewRows.push({ ...row, needsReview: true, reason: [...new Set(problems)].join(", ") });
     } else {
       const reasons: string[] = [];
-      if (shared ? artur : !matchesInvoiceDriver(row.driverName, filters)) reasons.push(shared ? "Artur Szady: poza przychodem ze wspólnej faktury" : "inny kierowca");
+      if (shared && artur) reasons.push("Artur Szady: poza przychodem ze wspólnej faktury");
+      else if (!matchesInvoiceDriver(row.driverName, filters)) reasons.push("inny kierowca");
       if (invoiceText(row.vehicleType) !== invoiceText(filters.vehicleType)) reasons.push("inny typ transportu");
       if (row.date && ((filters.dateFrom && row.date < filters.dateFrom) || (filters.dateTo && row.date > filters.dateTo))) reasons.push("poza wybranym zakresem dat");
       const diagnostic = { ...row, isAdditional: isAdditionalInvoiceRow(row), reason: reasons.length ? reasons.join(", ") : `zgodny kierowca, typ i data; /${isAdditionalInvoiceRow(row) ? "I" : "D"}${override?.correction ? "; korekta administratora" : ""}` };

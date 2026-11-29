@@ -76,7 +76,7 @@ export const TAX_GLOSSARY: Record<TaxTermId, TaxTerm> = {
   pit_ytd: {
     nazwa: "Podatek dochodowy wyliczony od czerwca",
     opis: "Podatek dochodowy policzony narastająco od łącznego wyniku w okresie obsługiwanym przez aplikację. Od tego odejmujemy podatek dochodowy już naliczony za wcześniejsze miesiące tego okresu.",
-    wzor: "PapiTrans jako część firmy: 12% do 120 000 zł, potem 32% od nadwyżki; bez ponownej kwoty wolnej",
+    wzor: "PapiTrans jako część firmy: pierwsza stawka do ustawionego progu, druga od nadwyżki; bez ponownej kwoty wolnej",
     przyklad: "Wynik modułu 50 000 zł → 50 000 × 12% = 6 000 zł podatku narastająco.",
   },
   pit_miesiac: {

@@ -15,6 +15,7 @@ test("shared import: unknown driver at range boundary requires an explicit decis
   const rows = [["GUSTAB RAFAŁ", "D", "10,01"], ["PITIANIN YEVHENII", "I", "20,18"], ["ARTUR SZADY", "I", "30,52"],
     ["Inny Kierowca", "D", "40,03"]];
   const items = headers.map((h, i) => item(i, 300, h));
+  items.push(item(9, 340, "Koszt potwierdzony - SUM"), item(9, 330, "100,74"));
   rows.forEach(([name, kind, price], i) => {
     const values = [`0000${i}/12/26CLKR2/${kind}`, "Trasa", name, "4/10", `2026-12-0${i + 1}`, "10", "0", "0", "Odbiór", price];
     items.push(...values.map((v, c) => item(c, 270 - i * 30, v)));

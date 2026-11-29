@@ -36,7 +36,7 @@ test("zamknięty miesiąc: CSV, Excel i widok wydruku bez odblokowania i bez zap
     return route.fulfill({ status: 404, body: "" });
   });
   await page.goto("http://test.invalid/admin?menu=firma&miesiac=11");
-  await page.getByText(/jest zamknięty.*tylko do odczytu/).waitFor();
+  await page.getByText(/Listopad 2026: miesiąc zamknięty\. Historyczne zamknięcie bez zapisanego wyliczenia podatków\./).waitFor();
   for (const name of ["CSV", "Excel"]) {
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name, exact: true }).click();

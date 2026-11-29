@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { PayrollCloseout, PayrollLine, SaveDaysButton } from "./PayrollCloseout";
 import type { SaveStatus } from "@/hooks/useWorkspace";
 import type { DaneMiesiaca, MiesiącId } from "@/lib/types";
-import { fleetDayNet, rafalDayStatus, rafalMonthCost, RAFAL_KOLKO, RAFAL_POSTOJOWE, type FleetDay } from "@/lib/fleet";
+import { fleetDayNet, knownFleetDayNet, rafalDayStatus, rafalMonthCost, RAFAL_KOLKO, RAFAL_POSTOJOWE, type FleetDay } from "@/lib/fleet";
 import { validateFleetDay } from "@/lib/fleet-commands";
 import { calendarDraftConflicts, mergeCalendarDrafts } from "@/lib/rafal-calendar";
 import type { RafalCalendar } from "@/hooks/useRafalCalendar";
@@ -62,7 +62,9 @@ export function RafalWorkCalendar({ month, dane, busy, calendar, status }: {
         const entry = displayed.find(day => day.date === date);
         const day = entry ?? emptyDay(date);
         const working = day.status === "praca" || day.status === "praca_zlecenia";
-        const amount = entry && validDays.includes(entry) ? fleetDayNet(day) : null;
+        const valid = !!entry && validDays.includes(entry);
+        const partial = valid && day.status === "praca_zlecenia" && day.ordersNet === null;
+        const amount = valid ? partial ? knownFleetDayNet(day) : fleetDayNet(day) : null;
         const noteOpen = notes[date] ?? !!day.note;
         return {
           amount, active: (amount ?? 0) > 0, missingAmount: !!entry, marked: !!drafts[date],
@@ -71,6 +73,7 @@ export function RafalWorkCalendar({ month, dane, busy, calendar, status }: {
           amountAction: <button type="button" className="rf-note-button" aria-label={`Komentarz ${date}`} title={`Komentarz ${date}`} aria-expanded={noteOpen} onClick={() => setNotes(prev => ({ ...prev, [date]: !noteOpen }))}><IconNotes size={16} /></button>,
           extra: (day.status === "praca_zlecenia" || day.status === "urlop" || noteOpen) && <>
             {day.status === "praca_zlecenia" && <RafalOrderFields day={day} onChange={patch => change(date, patch)} />}
+            {partial && <p className="pv-notice">Dniówka obejmuje kółka. Kwota za zlecenia nie została jeszcze podana.</p>}
             {day.status === "urlop" && <label>Urlop netto z listy płac (zł)<input aria-label={`Urlop ${date}`} inputMode="decimal" type="number" min="0" max="10000000" step="0.01" value={day.leaveNet ?? ""} onChange={e => change(date, { leaveNet: money(e.target.value) })} /></label>}
             {noteOpen && <label>Komentarz<textarea aria-label={`Treść komentarza ${date}`} maxLength={1000} value={day.note} onChange={e => change(date, { note: e.target.value })} /></label>}
           </>,

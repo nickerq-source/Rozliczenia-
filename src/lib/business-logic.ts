@@ -221,7 +221,7 @@ export function obliczKosztLeasingu(daneM: Pick<DaneMiesiaca, "inneKoszty" | "le
 
 export function obliczLeasingLegacy(daneM: Pick<DaneMiesiaca, "inneKoszty" | "leasing">): number {
   // Only a replacement for Zenia's legacy lease suppresses that legacy amount.
-  const replaced = (daneM.inneKoszty ?? []).some(k => czyKosztLeasingu(k) && !k.companyExpense && k.driverId !== "rafal");
+  const replaced = (daneM.inneKoszty ?? []).some(k => czyKosztLeasingu(k) && !k.companyExpense && k.driverId !== "rafal" && parseNum(k.koszt) > 0);
   return replaced ? 0 : parseNum(daneM.leasing);
 }
 

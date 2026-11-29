@@ -241,7 +241,7 @@ function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
   });
 
   const daneMiesiaca = data.miesiace[aktywnyMiesiac] ?? domyslneDaneMiesiaca(aktywnyMiesiac);
-  const ustawienia = getUstawienia(data);
+  const ustawienia = getUstawienia(data, aktywnyMiesiac);
   const taxYear = useMemo(() => isAdmin ? podatkiRoku(data) : [], [data, isAdmin]);
   const period = useMemo(() => companyPeriod(taxYear, aktywnyMiesiac), [taxYear, aktywnyMiesiac]);
   const podatki = period.months.at(-1);
@@ -266,7 +266,7 @@ function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
     if (monthLocked) {
       if (
         !window.confirm(
-          `Odblokować miesiąc ${nazwa} 2026?\n\nUWAGA: odblokowanie cofnie status rozliczenia 50/50 i koszty tego miesiąca znów wejdą do bieżącego salda Artur/Damian.`
+          `Odblokować miesiąc ${nazwa} 2026? Podatki będą ponownie liczone według bieżących ustawień. Odblokowanie cofnie też rozliczenie 50/50 i przywróci koszty do salda Artur/Damian.`
         )
       )
         return;
@@ -386,7 +386,8 @@ function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
               {monthLocked && aktywnaZakladka !== "raport" && aktywnaZakladka !== "wiadomosci" && aktywnaZakladka !== "legenda" && aktywnaZakladka !== "ustawienia" && (
                 <div className="flex items-center gap-2 rounded-xl bg-surface2 border border-line px-4 py-2.5 text-sm text-dim">
                   <IconLock size={15} className="text-amber-brand" />
-                  Miesiąc {POLSKIE_MIESIACE[aktywnyMiesiac]} 2026 jest zamknięty — tylko do odczytu.
+                  {POLSKIE_MIESIACE[aktywnyMiesiac]} 2026: miesiąc zamknięty.
+                  {daneMiesiaca.zamkniety?.rozliczenie ? " Kwoty podatków utrwalone przy zamknięciu." : " Historyczne zamknięcie bez zapisanego wyliczenia podatków."}
                 </div>
               )}
 
@@ -466,7 +467,7 @@ function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
               {aktywnaZakladka === "legenda" && isAdmin && <LegendaWyplaty lang="pl" />}
               {aktywnaZakladka === "ustawienia" && isAdmin && (
                 <UstawieniaTab
-                  ustawienia={ustawienia}
+                  ustawienia={getUstawienia(data)}
                   onUpdate={updateUstawienia}
                   token={token}
                   userName={userName ?? ""}

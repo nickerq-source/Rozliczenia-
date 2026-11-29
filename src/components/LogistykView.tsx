@@ -7,12 +7,13 @@ import { logoutPrivateSession } from "@/lib/private-session";
 import { formatZl } from "@/lib/business-logic";
 import { POLSKIE_MIESIACE } from "@/lib/dates";
 import type { logisticsStatement, PublicLogisticsMonth } from "@/lib/logistyk";
+import { documentOrderKey } from "@/lib/logistyk-orders";
 import { MiesiącId } from "@/lib/types";
 import { Card } from "./ui/Card";
 import { IconUsers, IconMoneybag, IconLoader, IconLock } from "./ui/icons";
 import { cn } from "@/lib/utils";
 import { LogistykProwizja5Breakdown } from "./LogistykProwizja5Breakdown";
-import { LogistykPdfOrderRow } from "./LogistykPdfOrderRow";
+import { LogistykPdfOrderRow, PriorCommissionOrders } from "./LogistykPdfOrderRow";
 
 const ddmm = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}` : iso);
 type Zakladka = "wszystko" | MiesiącId;
@@ -98,6 +99,7 @@ export function LogistykView({ name }: { name: string }) {
                 <div className="flex-1">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-dim">Należne narastająco do: {POLSKIE_MIESIACE[statement.biezacy]}</p>
                   <p className="text-2xl font-extrabold tabular-nums text-amber-brand">{formatZl(statement.razemOkres)}</p>
+                  {miesiace.some(m => !m.prognoza && "premiaSzacunkowa" in m && m.premiaSzacunkowa) && <p className="text-xs text-amber-brand">Suma obejmuje wstępną premię.</p>}
                   {miesiace.some(m => m.prognoza) && <p className="text-xs text-dim">Prognoza do końca roku: {formatZl(statement.prognozaRoczna)}</p>}
                 </div>
               </div>
@@ -167,6 +169,7 @@ function MiesiacCard({ m, biezacy }: { m: PublicLogisticsMonth; biezacy: Miesią
           value={m.prowizja12}
         />
         {"naCzysto" in m && <LogistykProwizja5Breakdown rozliczenie={m} />}
+        <PriorCommissionOrders rows={m.powtorzoneZlecenia} />
         <Wiersz
           label={`Za auta (${m.perAuto.length} × ${formatZl(m.ustawienia.bonusZaAuto)})${m.ustawienia.liczBonusZaAuta ? "" : " — wyłączone"}`}
           value={m.autaBonus}
@@ -201,7 +204,7 @@ function MiesiacCard({ m, biezacy }: { m: PublicLogisticsMonth; biezacy: Miesią
           </p>
           <div>
             {m.zleceniaAutomatyczne.map((z) => (
-              <LogistykPdfOrderRow key={z.id} order={z} />
+              <LogistykPdfOrderRow key={documentOrderKey(z)} order={z} />
             ))}
           </div>
 
@@ -215,7 +218,7 @@ function MiesiacCard({ m, biezacy }: { m: PublicLogisticsMonth; biezacy: Miesią
               </p>
               <div className="mt-1">
                 {m.wykluczoneDodatkiAutomatyczne.map((order) => (
-                  <LogistykPdfOrderRow key={order.id} order={order} variant="rejected" />
+                  <LogistykPdfOrderRow key={documentOrderKey(order)} order={order} variant="rejected" />
                 ))}
               </div>
             </div>

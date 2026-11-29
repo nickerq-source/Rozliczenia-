@@ -48,6 +48,8 @@ export function LogistykProwizja5Breakdown({
         />
         <BreakdownRow label={`Podstawa prowizji ${stawkaNaCzysto}%`} value={rozliczenie.podstawa5} strong />
         <BreakdownRow label={`${stawkaNaCzysto}% dla logistyka`} value={rozliczenie.prowizja5} accent strong />
+        <p className="text-dim">Samo naliczenie tej premii nie pomniejsza jej podstawy.</p>
+        {rozliczenie.premiaSzacunkowa && <p className="text-amber-brand">Premia i suma z premią są wstępne. Rozliczenie miesiąca jest niepełne.</p>}
       </div>
     </div>
   );

@@ -4,7 +4,7 @@ import { parseInvoiceTable } from "@/lib/invoice-table";
 import { invoiceDate } from "@/lib/invoice-settlement";
 import { KIEROWCA, TYP_TRANSPORTU, VAT } from "@/lib/config";
 import { getSessionProfile } from "@/lib/supabase-server";
-import { sharedInvoiceDrivers } from "@/lib/driver-identity";
+import { matchesInvoiceDriver, sharedInvoiceDrivers } from "@/lib/driver-identity";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -21,6 +21,14 @@ export async function POST(req: NextRequest) {
   if (file.size > 15 * 1024 * 1024) return NextResponse.json({ error: "Maksymalny rozmiar PDF to 15 MB" }, { status: 413 });
   if (!file.name.toLowerCase().endsWith(".pdf")) return NextResponse.json({ error: "Plik musi być w formacie PDF" }, { status: 400 });
   const driverName = String(formData.get("driverName") ?? KIEROWCA).trim() || KIEROWCA;
+  const mode = formData.get("mode");
+  const fleet = sharedInvoiceDrivers();
+  if (mode === "sale-driver" && !matchesInvoiceDriver(driverName, fleet)) {
+    return NextResponse.json({ error: "Do sprzedaży firmowej wybierz Żenię lub Rafała." }, { status: 400 });
+  }
+  // The separate logistics import sends no sales mode and consumes source rows, not revenue.
+  const drivers = mode === "fleet" ? fleet : mode === "sale-driver"
+    ? { ...fleet, driverName, driverNames: [driverName] } : { driverName };
   const vehicleType = String(formData.get("vehicleType") ?? TYP_TRANSPORTU).trim() || TYP_TRANSPORTU;
   const dateFrom = String(formData.get("dateFrom") ?? "").trim();
   const dateTo = String(formData.get("dateTo") ?? "").trim();
@@ -29,7 +37,6 @@ export async function POST(req: NextRequest) {
   }
   try {
     const pages = await extractInvoicePages(new Uint8Array(await file.arrayBuffer()));
-    const drivers = formData.get("mode") === "fleet" ? sharedInvoiceDrivers() : { driverName };
     const { invoiceNumber, ...filtered } = parseInvoiceTable(pages, { ...drivers, vehicleType, dateFrom, dateTo }, VAT);
     if (process.env.NODE_ENV === "development") {
       console.table([

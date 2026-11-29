@@ -8,6 +8,7 @@ import { Card, CardTitle } from "../ui/Card";
 import { NumInput } from "../ui/NumInput";
 import { logChange } from "@/lib/audit";
 import { cn } from "@/lib/utils";
+import { describeDivisionScale, isStandardDivisionScale, STANDARD_DIVISION_SCALE } from "@/lib/income-tax-calculation";
 
 interface Props {
   ustawienia: UstawieniaPodatkowe;
@@ -27,6 +28,12 @@ export function UstawieniaTab({ ustawienia: u, onUpdate, token, userName }: Prop
       newValue: patch as Record<string, unknown>,
       description: `${userName} ${opis}`,
     });
+  }
+
+  function setDivisionScale() {
+    if (u.incomeTaxScope === "company_division" && isStandardDivisionScale(u)) return;
+    if (!window.confirm(`Zastosować skalę działu: ${describeDivisionScale(STANDARD_DIVISION_SCALE)} Bez kwoty wolnej. Zmiana zastąpi obecny próg i stawki w ustawieniach firmy.`)) return;
+    zmien({ incomeTaxScope: "company_division", ...STANDARD_DIVISION_SCALE }, "ustawił skalę działu: 12% / 32%, próg 120 000 zł, bez kwoty wolnej");
   }
 
   const selectCls = "bg-input border border-line rounded-[10px] px-3 py-2 text-sm text-ink";
@@ -183,10 +190,7 @@ export function UstawieniaTab({ ustawienia: u, onUpdate, token, userName }: Prop
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => zmien(
-                    { incomeTaxScope: "company_division" },
-                    "ustawił PapiTrans jako część tej samej firmy"
-                  )}
+                  onClick={setDivisionScale}
                   className={cn(
                     "min-h-11 rounded-lg border px-2 py-2 text-xs font-bold transition-colors",
                     u.incomeTaxScope === "company_division"
@@ -220,12 +224,16 @@ export function UstawieniaTab({ ustawienia: u, onUpdate, token, userName }: Prop
                   Podatek liczony od pierwszej złotówki
                 </p>
                 <p className="mt-1 text-[11px] leading-relaxed text-dim">
-                  Bez kwoty wolnej i bez kwoty zmniejszającej: 12% dochodu do
-                  120 000 zł, a 32% wyłącznie od nadwyżki ponad 120 000 zł.
+                  Bez kwoty wolnej i bez kwoty zmniejszającej: {describeDivisionScale(u)}{" "}
                   Kalkulator zmienia stawkę automatycznie i sumuje dane zapisane
                   w aplikacji od czerwca. Nie uwzględnia dochodu ze stycznia–maja
                   ani innych części firmy — te wartości potwierdź z księgową.
                 </p>
+                {!isStandardDivisionScale(u) && (
+                  <button type="button" onClick={setDivisionScale} className="mt-2 min-h-11 text-sm font-bold text-amber-brand">
+                    Przywróć skalę działu: 12% / 32%, próg 120 000 zł
+                  </button>
+                )}
               </div>
             ) : (
               <>

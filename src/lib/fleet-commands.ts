@@ -3,7 +3,7 @@ import type { FleetDay, FleetHistoryEntry, RafalPayroll, RafalPayrollSettings } 
 import { rafalOrderTotal } from "./fleet";
 import { sharedInvoiceDrivers, matchesInvoiceDriver } from "./driver-identity";
 import { domyslneDaneMiesiaca } from "./business-logic";
-import { findWorkspaceInvoiceConflict, invoiceImportError, invoiceSourceRows, recalculateInvoiceImport, savedInvoicePreview, saveInvoicePreview, type InvoicePreview } from "./invoice-import";
+import { additionInInvoiceRange, findWorkspaceInvoiceConflict, invoiceImportError, invoiceSourceRows, recalculateInvoiceImport, savedInvoicePreview, saveInvoicePreview, type InvoicePreview } from "./invoice-import";
 import { grossMoney, invoiceDate, moneyCents, sumMoney } from "./invoice-settlement";
 
 export type FleetCommand =
@@ -59,7 +59,8 @@ export function prepareFleetInvoice(base: InvoicePreview): InvoicePreview {
   ensure(Array.isArray(additions) && additions.length <= 200, "Za dużo dodatków faktury.");
   const filters = { ...sharedInvoiceDrivers(), vehicleType: base.filters?.vehicleType || "4/10", dateFrom: from, dateTo: to };
   for (const a of additions) {
-    ensure(a && text(a.id, 100) && text(a.driverName, 200) && matchesInvoiceDriver(a.driverName, filters) && invoiceDate(a.date) && a.date >= from! && a.date <= to!, "Dodatek musi mieć kierowcę i datę z zakresu faktury.");
+    ensure(a && text(a.id, 100) && text(a.driverName, 200) && matchesInvoiceDriver(a.driverName, filters) && invoiceDate(a.date), "Sprawdź kierowcę i datę dodatku.");
+    ensure(!a.addToInvoice || additionInInvoiceRange(a.date, from, to), "Dodatek do faktury ma datę poza zakresem. Zmień zakres lub usuń ten dodatek przed zapisem.");
     ensure(cash(a.netto) && cash(a.brutto) && Number.isFinite(a.vatRate) && a.vatRate >= 0 && a.vatRate <= 1 && typeof a.addToInvoice === "boolean", "Nieprawidłowa kwota dodatku.");
     ensure(moneyCents(a.brutto) === moneyCents(grossMoney(a.netto, a.vatRate)), "Kwota brutto dodatku nie zgadza się z netto i VAT.");
   }
@@ -153,7 +154,7 @@ export function applyFleetCommand(source: WorkspaceData, input: FleetCommand, ac
     const existing = input.id ? month.faktury.find(f => f.id === input.id) : undefined;
     ensure(!input.id || existing, "Nie znaleziono faktury do aktualizacji.");
     target = existing?.id ?? `fleet-${id}`;
-    value = { ...existing, id: target, label: `Faktura ${preview.zakresOd} – ${preview.zakresDo}`, kwota: preview.brutto, amountMode: "brutto", vatRate: preview.vatRate,
+    value = { ...existing, id: target, label: `Faktura ${preview.zakresOd} – ${preview.zakresDo}`, kwota: preview.brutto, amountMode: "brutto", vatRate: existing?.premiowanaKwotaNetto ? existing.vatRate : preview.vatRate,
       rodzaj: "standardowa", customRange: { od: preview.zakresOd, do: preview.zakresDo }, pdfImport: saveInvoicePreview(preview, input.fileName, input.number) };
     description = `Faktura ${input.number ?? input.fileName}: podział Żenia / Rafał`;
   } else throw new FleetInputError("Nieznana operacja.");

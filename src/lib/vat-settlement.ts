@@ -28,8 +28,8 @@ function positive(value: number): number {
 export function calculateVatSettlement(
   input: VatSettlementInput
 ): VatSettlementResult {
-  const outputVat = positive(input.outputVat);
-  const inputVat = positive(input.deductibleInputVat);
+  const outputVat = Number.isFinite(input.outputVat) ? input.outputVat : 0;
+  const inputVat = Number.isFinite(input.deductibleInputVat) ? input.deductibleInputVat : 0;
   const previousCarry = round2(positive(input.previousCarry));
   const currentBalance = round2(outputVat - inputVat);
   const payableOrCarry = round2(currentBalance - previousCarry);

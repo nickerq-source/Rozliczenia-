@@ -1,5 +1,6 @@
 import { isDeepStrictEqual as equal } from "node:util";
 import { preserveOwnerTransfers } from "./owner-transfers";
+import { finalizePeriodLocks } from "./closed-periods";
 import { domyslneDaneMiesiaca } from "./business-logic";
 import { invoiceImportError, recalculateInvoiceImport, savedInvoicePreview } from "./invoice-import";
 import { getFuelVehicles, recalculateWorkspaceFuelChains } from "./recalculate-fuel-chain";
@@ -40,7 +41,10 @@ function checkClosedMonth(month: MiesiącId, stored: DaneMiesiaca, next: DaneMie
   if (!next) throw error;
   const { zamkniety: lock, tankowanie: fuel = [], ...ledger } = stored;
   const { zamkniety: nextLock, tankowanie: nextFuel = [], ...nextLedger } = next;
-  if (!equal(lock, nextLock) && !(nextLock?.locked === false && nextLock.saldo5050 == null)) throw error;
+  // A previously queued browser save can predate the server's close confirmation.
+  const comparedLock = nextLock?.locked && lock?.rozliczenie && !nextLock.rozliczenie
+    ? { ...nextLock, rozliczenie: lock.rozliczenie } : nextLock;
+  if (!equal(lock, comparedLock) && !(nextLock?.locked === false && nextLock.saldo5050 == null)) throw error;
   const defaults = domyslneDaneMiesiaca(month);
   if (!equal({ ...defaults, ...ledger }, { ...defaults, ...nextLedger })) throw error;
   const ids = new Set(fuel.map(entry => entry.id));
@@ -48,7 +52,7 @@ function checkClosedMonth(month: MiesiącId, stored: DaneMiesiaca, next: DaneMie
   if (!equal(fuel.map(entry => fuelInputs(entry, defaultVehicle)), existing.map(entry => fuelInputs(entry, defaultVehicle)))) throw error;
   const pending = nextFuel.filter(entry => !ids.has(entry.id));
   if (pending.some(entry => entry.status !== "pending" || !entry.id)) throw error;
-  return { ...stored, zamkniety: nextLock, tankowanie: [...fuel, ...pending] };
+  return { ...stored, zamkniety: comparedLock, tankowanie: [...fuel, ...pending] };
 }
 
 function checkChangedImports(current: WorkspaceData, proposed: WorkspaceData) {
@@ -90,7 +94,7 @@ function fuelIdCounts(data: WorkspaceData) {
 }
 
 /** Called after the revision check. Both validation and fuel recalculation precede the same conditional write. */
-export function prepareWorkspaceSave(current: WorkspaceData, proposed: WorkspaceData): WorkspaceData {
+export function prepareWorkspaceSave(current: WorkspaceData, proposed: WorkspaceData, actor?: string): WorkspaceData {
   const candidate = preserveOwnerTransfers(current, { ...proposed, miesiace: { ...proposed.miesiace }, fleetHistory: current.fleetHistory });
   const closed: WorkspaceData["miesiace"] = {};
   // Settlement history is server-owned, including when an old client saves its month.
@@ -126,5 +130,5 @@ export function prepareWorkspaceSave(current: WorkspaceData, proposed: Workspace
   }
   checkChangedImports(current, candidate);
   const result = recalculateWorkspaceFuelChains(candidate).data;
-  return { ...result, miesiace: { ...result.miesiace, ...closed } };
+  return finalizePeriodLocks(current, { ...result, miesiace: { ...result.miesiace, ...closed } }, actor);
 }

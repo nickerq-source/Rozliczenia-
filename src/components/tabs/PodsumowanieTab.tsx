@@ -40,6 +40,7 @@ import {
 import { cn } from "@/lib/utils";
 import { companyTaxLiabilities, cumulativeStatementRows, type CompanyPeriod } from "@/lib/company-settlement";
 import { sumMoney } from "@/lib/invoice-settlement";
+import { purchaseDocumentInfo } from "@/lib/purchase-amounts";
 
 function Row({
   icon,
@@ -77,11 +78,6 @@ interface PodsumowanieProps {
   period?: CompanyPeriod;
   taxForm?: "skala" | "liniowy";
   ustawienia?: UstawieniaPodatkowe;
-}
-
-function statusDokumentu(wpis: KosztVatInfo): DocumentStatus {
-  if (wpis.documentStatus) return wpis.documentStatus;
-  return (wpis.hasInvoice ?? true) ? "faktura" : "brak";
 }
 
 function statusLabel(status: DocumentStatus): string {
@@ -216,14 +212,14 @@ export function PodsumowanieTab({
     ];
     const baza: EksportRow[] = wpisy.map((row) => {
       const r = rozbijWpis(row.wpis, ustawienia, row.typ === "paliwo" ? "paliwo_adblue" : "inne");
-      const status = statusDokumentu(row.wpis);
+      const { status, included } = purchaseDocumentInfo(row.wpis, ustawienia);
       return {
         data: row.data,
         typ: row.typ,
         nazwa: row.nazwa,
         kategoria: kategoriaLabel(r.kategoria),
         statusDokumentu: statusLabel(status),
-        rozliczanyPodatkowo: row.wpis.documentStatus === "brak" ? "nie" : (row.wpis.hasInvoice ?? true) ? "tak" : "nie",
+        rozliczanyPodatkowo: included ? "tak" : "nie",
         zalaczniki: row.wpis.zalaczniki?.length ?? 0,
         kwotaBrutto: r.brutto,
         netto: r.netto,
@@ -593,7 +589,7 @@ export function PodsumowanieTab({
               Realnie zostaje po wszystkich kosztach i podatkach
             </p>
             <p className="mt-1 text-[10px] leading-relaxed text-dim">
-              Z wystawionych faktur, po wypłatach obu kierowców, kosztach, podatkach i składkach.
+              Ze sprzedaży ujętej w rozliczeniu, po wypłatach obu kierowców, kosztach, podatkach i składkach.
               To wynik rozliczenia, nie saldo rachunku.
             </p>
             <p

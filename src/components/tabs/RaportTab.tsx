@@ -83,7 +83,7 @@ export function RaportTab({ data, period }: Props) {
 
   const podatki = period.months;
   const kategorie = useMemo(() => kosztyWgKategorii(data, period.through), [data, period.through]);
-  const ustawienia = useMemo(() => getUstawienia(data), [data]);
+  const ustawienia = useMemo(() => getUstawienia(data, period.through), [data, period.through]);
   const podatkiSuma = useMemo(() => {
     const aktywne = podatki.filter((p) => p.aktywny);
     return {
@@ -111,7 +111,6 @@ export function RaportTab({ data, period }: Props) {
   }, [podatki, period.totals]);
 
   const raport = useMemo(() => {
-    const u = getUstawienia(data);
     let przychod = 0, wynagrodzenie = 0, wynagrodzenieNaliczane = 0;
     let potraceniaKierowcy = 0, paliwo = 0, inne = 0, leasing = 0;
     let podatekPrac = 0, zdrowotnaPrac = 0, zusPrac = 0, obciazeniaPrac = 0;
@@ -129,6 +128,7 @@ export function RaportTab({ data, period }: Props) {
 
     for (const tax of podatki) {
       const m = tax.miesiac;
+      const u = getUstawienia(data, m);
       const dane = data.miesiace[m] ?? domyslneDaneMiesiaca(m);
       const wynik = obliczWynikMiesiaca(m, dane, u, data.miesiace);
 
@@ -195,7 +195,7 @@ export function RaportTab({ data, period }: Props) {
     return {
       przychod, wynagrodzenie, wynagrodzenieNaliczane, potraceniaKierowcy,
       podatekPrac, zdrowotnaPrac, zusPrac, obciazeniaPrac, oficjalnyBrutto, nieoficjalne,
-      oficjalneOn: u.pracownikOficjalnyEnabled,
+      oficjalneOn: podatki.some(p => p.aktywny && getUstawienia(data, p.miesiac).pracownikOficjalnyEnabled),
       paliwo, inne, leasing, zysk,
       aktywne, kmTotal, kolkaTotal, miesieczne, sortedDesc,
     };
@@ -364,7 +364,7 @@ export function RaportTab({ data, period }: Props) {
           </h3>
         </div>
         <p className="text-[11px] text-dim/60 mb-3">
-          Forma opodatkowania: <b className="text-ink">{ustawienia.taxForm === "skala" ? "skala (12/32%)" : "liniowy (19%)"}</b>.
+            Forma opodatkowania na koniec okresu: <b className="text-ink">{ustawienia.taxForm === "skala" ? "skala podatkowa" : "podatek liniowy"}</b>.
           Szacunek pomocniczy — ostateczne rozliczenie potwierdza księgowa.
         </p>
 

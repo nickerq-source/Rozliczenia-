@@ -23,6 +23,7 @@ import {
   POLSKIE_MIESIACE,
 } from "@/lib/dates";
 import { KIEROWCA, TYP_TRANSPORTU } from "@/lib/config";
+import { FLEET_DRIVERS, invoiceDriverLabel } from "@/lib/driver-identity";
 import { NumInput } from "../ui/NumInput";
 import { CardTitle } from "../ui/Card";
 import { IconPaperclip, IconCheck, IconX, IconLoader } from "../ui/icons";
@@ -33,7 +34,7 @@ import {
   normalizeMonthInvoices,
 } from "@/lib/invoice-weeks";
 import { calculateInvoiceAmounts } from "@/lib/invoice-amounts";
-import { findWorkspaceInvoiceConflict, invoiceImportError, recalculateInvoiceImport, sameInvoiceDocumentRange, savedInvoicePreview, saveInvoicePreview } from "@/lib/invoice-import";
+import { findWorkspaceInvoiceConflict, invoiceImportError, restoreInvoiceEdits, sameInvoiceDocumentRange, savedInvoicePreview, saveInvoicePreview } from "@/lib/invoice-import";
 
 interface Props {
   months: WorkspaceData["miesiace"];
@@ -102,8 +103,8 @@ export function ZarobekTab({
     () => faktury.filter((faktura) => faktura.rodzaj !== "premiowana"),
     [faktury]
   );
-  const fakturaPremiowana = useMemo(
-    () => faktury.find((faktura) => faktura.rodzaj === "premiowana") ?? null,
+  const fakturyPremiowane = useMemo(
+    () => faktury.filter((faktura) => faktura.rodzaj === "premiowana"),
     [faktury]
   );
 
@@ -168,7 +169,7 @@ export function ZarobekTab({
     try {
       const formData = new FormData();
       formData.append("file", file);
-      if (importBothDrivers) formData.append("mode", "fleet");
+      formData.append("mode", importBothDrivers ? "fleet" : "sale-driver");
       formData.append("driverName", importDriverName.trim() || KIEROWCA);
       formData.append("vehicleType", importVehicleType.trim() || TYP_TRANSPORTU);
       if (importDateFrom) formData.append("dateFrom", importDateFrom);
@@ -212,13 +213,7 @@ export function ZarobekTab({
         alert("Te zlecenia są już rozliczone w innej fakturze. Sprawdź zapisane pozycje przed ponownym importem."); return;
       }
       const previous = duplicate?.pdfImport ?? (intent.replaceExisting ? clicked?.pdfImport : undefined);
-      if (filteredFromApi && previous && previous.numerFaktury === json.invoiceNumber) {
-        filteredFromApi = recalculateInvoiceImport(filteredFromApi, {
-          dateFrom: filteredFromApi.filters?.dateFrom ?? null, dateTo: filteredFromApi.filters?.dateTo ?? null,
-          overrides: previous.recordOverrides ?? [], manualDateRangeSelected: filteredFromApi.manualDateRangeSelected ?? false,
-          comment: previous.komentarz ?? "", additions: previous.dodatkiReczne ?? [],
-        });
-      }
+      if (filteredFromApi) filteredFromApi = restoreInvoiceEdits(filteredFromApi, previous, json.invoiceNumber ?? null);
       const preferredTarget = duplicate ?? (intent.replaceExisting
         ? clicked
         : clicked && clicked.weekIndex === target.idx && isEmptyInvoiceSlot(clicked)
@@ -303,7 +298,7 @@ export function ZarobekTab({
         label: target.label,
         kwota: filtered.brutto,
         amountMode: "brutto",
-        vatRate: filtered.vatRate ?? 0.23,
+        vatRate: current.premiowanaKwotaNetto ? current.vatRate : filtered.vatRate ?? 0.23,
         pdfImport,
         customRange: target.customRange,
       };
@@ -432,7 +427,7 @@ export function ZarobekTab({
   }
 
   function notifyManualInvoice(fakturaId: string, kwota: number) {
-    if (kwota <= 0) return;
+    if (!Number.isFinite(kwota)) return;
     const faktura = faktury.find((invoice) => invoice.id === fakturaId);
     if (!faktura || notifiedInvoiceValues.current[faktura.id] === kwota) return;
     notifiedInvoiceValues.current[faktura.id] = kwota;
@@ -451,26 +446,23 @@ export function ZarobekTab({
   }
 
   function updatePremiumInvoice(
+    id: string,
     patch: Pick<Partial<FakturaWeek>, "kwota" | "opisPremiowanej">
   ) {
     onUpdate((prev) => {
       const newFaktury = normalizeMonthInvoices(prev.faktury, miesiac);
-      const idx = newFaktury.findIndex((invoice) => invoice.rodzaj === "premiowana");
+      const idx = newFaktury.findIndex((invoice) => invoice.id === id && invoice.rodzaj === "premiowana");
       if (idx >= 0) {
         newFaktury[idx] = {
           ...newFaktury[idx],
           ...patch,
-          label: "Faktura premiowana",
-          rodzaj: "premiowana",
-          amountMode: "netto",
         };
       }
       return { ...prev, faktury: normalizeMonthInvoices(newFaktury, miesiac) };
     });
   }
 
-  function notifyPremiumInvoice(kwota: number) {
-    if (!fakturaPremiowana) return;
+  function notifyPremiumInvoice(fakturaPremiowana: FakturaWeek, kwota: number) {
     const normalized = Math.max(0, kwota);
     if (notifiedPremiumValues.current[fakturaPremiowana.id] === normalized) return;
     notifiedPremiumValues.current[fakturaPremiowana.id] = normalized;
@@ -487,8 +479,7 @@ export function ZarobekTab({
     });
   }
 
-  function notifyPremiumDescription(description: string) {
-    if (!fakturaPremiowana) return;
+  function notifyPremiumDescription(fakturaPremiowana: FakturaWeek, description: string) {
     const normalized = description.trim();
     const previous = premiumDescriptionBeforeEdit.current[fakturaPremiowana.id] ?? "";
     if (previous === normalized) return;
@@ -576,9 +567,6 @@ export function ZarobekTab({
   }
 
   const sumaFaktur = obliczPrzychod(faktury, ustawienia);
-  const kwotyFakturyPremiowanej = fakturaPremiowana
-    ? calculateInvoiceAmounts(fakturaPremiowana, ustawienia)
-    : null;
 
   return (
     <>
@@ -596,12 +584,15 @@ export function ZarobekTab({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <label className="text-xs text-dim space-y-1">
               Kierowca
-              <input
+              <select
                 disabled={importBothDrivers}
-                value={importBothDrivers ? "Yevhenii Pitianin, Rafał Gustab" : importDriverName}
+                value={importBothDrivers ? "fleet" : importDriverName}
                 onChange={(e) => setImportDriverName(e.target.value)}
                 className="w-full bg-input border border-line rounded-[10px] px-3 py-2.5 text-[15px] text-ink focus:border-amber-brand focus:outline-none focus:ring-2 focus:ring-amber-brand/20"
-              />
+              >
+                {importBothDrivers && <option value="fleet">Żenia i Rafał</option>}
+                {FLEET_DRIVERS.map(name => <option key={name} value={name}>{invoiceDriverLabel(name)}</option>)}
+              </select>
             </label>
             <label className="text-xs text-dim space-y-1">
               Typ transportu
@@ -702,6 +693,9 @@ export function ZarobekTab({
                 <div className="relative">
                   <NumInput
                     value={faktura.kwota}
+                    min={undefined}
+                    step={0.01}
+                    onFocus={() => { notifiedInvoiceValues.current[faktura.id] = faktura.kwota; }}
                     onChange={(val) => setKwota(faktura.id, val)}
                     onBlur={(e) => notifyManualInvoice(faktura.id, parseNum(e.currentTarget.value))}
                     placeholder="0"
@@ -711,6 +705,10 @@ export function ZarobekTab({
                     zł
                   </span>
                 </div>
+              )}
+
+              {!!faktura.premiowanaKwotaNetto && (
+                <p className="text-xs text-dim">Premia Żeni na tej fakturze: {formatZl(faktura.premiowanaKwotaNetto)} netto</p>
               )}
 
               {/* Status faktury + data wystawienia + termin płatności */}
@@ -822,8 +820,9 @@ export function ZarobekTab({
             </div>
           ))}
 
-          {fakturaPremiowana && (
-            <div className="space-y-3 rounded-2xl border border-amber-brand/60 border-l-4 border-l-amber-brand bg-amber-brand/10 p-4">
+          {fakturyPremiowane.map(fakturaPremiowana => {
+            const kwotyFakturyPremiowanej = calculateInvoiceAmounts(fakturaPremiowana, ustawienia);
+            return <div key={fakturaPremiowana.id} className="space-y-3 rounded-2xl border border-amber-brand/60 border-l-4 border-l-amber-brand bg-amber-brand/10 p-4">
               <div>
                 <p className="text-[15px] font-bold leading-tight text-amber-brand">
                   Faktura premiowana
@@ -838,8 +837,8 @@ export function ZarobekTab({
                 <div className="relative mt-1">
                   <NumInput
                     value={fakturaPremiowana.kwota}
-                    onChange={(kwota) => updatePremiumInvoice({ kwota: Math.max(0, kwota) })}
-                    onBlur={(e) => notifyPremiumInvoice(parseNum(e.currentTarget.value))}
+                    onChange={(kwota) => updatePremiumInvoice(fakturaPremiowana.id, { kwota: Math.max(0, kwota) })}
+                    onBlur={(e) => notifyPremiumInvoice(fakturaPremiowana, parseNum(e.currentTarget.value))}
                     placeholder="0,00"
                     className="!py-3 !pr-12 !text-xl"
                   />
@@ -856,8 +855,8 @@ export function ZarobekTab({
                   onFocus={(e) => {
                     premiumDescriptionBeforeEdit.current[fakturaPremiowana.id] = e.currentTarget.value.trim();
                   }}
-                  onChange={(e) => updatePremiumInvoice({ opisPremiowanej: e.target.value })}
-                  onBlur={(e) => notifyPremiumDescription(e.currentTarget.value)}
+                  onChange={(e) => updatePremiumInvoice(fakturaPremiowana.id, { opisPremiowanej: e.target.value })}
+                  onBlur={(e) => notifyPremiumDescription(fakturaPremiowana, e.currentTarget.value)}
                   rows={3}
                   placeholder="np. premia Żeni za dodatkowy okres"
                   className="mt-1 w-full resize-y rounded-[10px] border border-line bg-input px-3 py-2.5 text-sm text-ink placeholder:text-dim/50 focus:border-amber-brand focus:outline-none focus:ring-2 focus:ring-amber-brand/20"
@@ -876,8 +875,8 @@ export function ZarobekTab({
                   </div>
                 </div>
               )}
-            </div>
-          )}
+            </div>;
+          })}
         </div>
 
         {/* Suma */}

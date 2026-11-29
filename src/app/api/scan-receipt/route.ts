@@ -4,7 +4,6 @@ import { getBoundSessionProfile } from "@/lib/driver-binding-server";
 import { VatRate } from "@/lib/types";
 import { getAnthropicApiKey } from "@/lib/anthropic-key";
 import { normalizeMileageAi, parseMileageFromText } from "@/lib/mileage-ocr";
-import { ROK } from "@/lib/dates";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -196,9 +195,6 @@ function normalizeDate(raw: unknown): string | null {
     }
   }
   if (!iso) return null;
-  // Akceptujemy rok ROK (2026) i późniejsze. Rok wcześniejszy (np. 2025) to
-  // błędny odczyt OCR — podbijamy do ROK, zachowując miesiąc i dzień.
-  if (parseInt(iso.slice(0, 4), 10) < ROK) iso = `${ROK}${iso.slice(4)}`;
   return iso;
 }
 

@@ -3,6 +3,7 @@ import { getAdminSupabase } from "@/lib/supabase-admin";
 import { getSessionProfile } from "@/lib/supabase-server";
 import { recalculateWorkspaceFuelChains } from "@/lib/recalculate-fuel-chain";
 import type { WorkspaceData, WpisTankowania } from "@/lib/types";
+import { MIESIACE_ZAKRESU } from "@/lib/dates";
 
 export const runtime = "nodejs";
 
@@ -55,6 +56,9 @@ export async function POST(request: NextRequest) {
 
   const before = (workspace.data ?? { miesiace: {} }) as WorkspaceData;
   const recalculation = recalculateWorkspaceFuelChains(before);
+  for (const m of MIESIACE_ZAKRESU) {
+    if (before.miesiace[m]?.zamkniety?.locked) recalculation.data.miesiace[m] = before.miesiace[m];
+  }
   const beforeById = new Map(allFuelEntries(before).map((entry) => [entry.id, entry]));
   const changes = allFuelEntries(recalculation.data).flatMap((entry) => {
     const previous = beforeById.get(entry.id);

@@ -1021,7 +1021,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
 
   // Powiadom o dodanym koszcie po wyjściu z pola kwoty (z kategorią i VAT)
   function pushKoszt(id: string, nazwa: string, koszt: number, wpis?: KosztVatInfo) {
-    if (koszt <= 0) return;
+    if (!Number.isFinite(koszt) || koszt === 0) return;
     const key = `${koszt}|${nazwa}|${wpis?.kategoria ?? ""}|${wpis?.vatRate ?? ""}|${wpis?.hasInvoice ?? ""}`;
     if (notifiedCostValues.current[id] === key) return;
     notifiedCostValues.current[id] = key;
@@ -2741,6 +2741,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                 <div className="min-w-0">
                   <NumInput
                     value={k.koszt}
+                    min={undefined} step="0.01" inputMode="text"
                     onChange={(v) => updateInny(k.id, { koszt: v })}
                     onBlur={() => pushKoszt(k.id, k.nazwa || "inny", k.koszt, k)}
                     placeholder="0"
@@ -2936,6 +2937,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                   />
                   <NumInput
                     value={k.koszt}
+                    min={undefined} step="0.01" inputMode="text"
                     onChange={(v) => updateInny(k.id, { koszt: v })}
                     onBlur={() => pushKoszt(k.id, k.nazwa || "leasing", k.koszt, k)}
                     placeholder="0"

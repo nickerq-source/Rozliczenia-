@@ -19,7 +19,7 @@ import {
   obliczObciazeniaPracownika,
   obliczWyplatePoPotraceniach,
 } from "./employee-costs";
-import { calculateScaleTaxYtd } from "./income-tax-calculation";
+import { calculateScaleTaxYtd, STANDARD_DIVISION_SCALE } from "./income-tax-calculation";
 import { calculateFinalCash } from "./final-cash-calculation";
 import {
   calculateInvoiceAmounts,
@@ -28,9 +28,8 @@ import {
 import { calculateVatSettlement } from "./vat-settlement";
 import { calculateOperatingResult } from "./operating-result";
 import { rafalMonthCost } from "./fleet";
-import {
-  resolveMonthlyIncomeTax,
-} from "./monthly-income-tax";
+import { resolveMonthlyIncomeTax } from "./monthly-income-tax";
+import { incomeTaxForBands } from "./income-tax-money.js";
 
 // ─── USTAWIENIA DOMYŚLNE ─────────────────────────────────────────────────────
 
@@ -49,9 +48,7 @@ export const DOMYSLNE_USTAWIENIA: UstawieniaPodatkowe = {
   // korzystać z kwoty wolnej wykorzystanej przez pozostałą część firmy.
   incomeTaxScope: "company_division",
   taxFreeAmount: 30000,
-  firstTaxThreshold: 120000,
-  firstTaxRate: 0.12,
-  secondTaxRate: 0.32,
+  ...STANDARD_DIVISION_SCALE,
   taxReducingAmount: 3600,
   linearTaxRate: 0.19,
   healthRateSkala: 0.09,
@@ -67,7 +64,9 @@ export const DOMYSLNE_USTAWIENIA: UstawieniaPodatkowe = {
 };
 
 /** Ustawienia z danych workspace + domyślne dla brakujących pól */
-export function getUstawienia(data: WorkspaceData): UstawieniaPodatkowe {
+export function getUstawienia(data: WorkspaceData, month?: MiesiącId): UstawieniaPodatkowe {
+  const lock = month === undefined ? undefined : data.miesiace[month]?.zamkniety;
+  if (lock?.locked && lock.rozliczenie?.version === 1) return lock.rozliczenie.settings;
   const zapisane = data.ustawienia ?? {};
   const ustawienia = { ...DOMYSLNE_USTAWIENIA, ...zapisane };
   // Starsze workspace miały tylko jedno pole ZUS. Jeżeli zawierało realną
@@ -135,7 +134,7 @@ export function pitSkalaYtd(incomeYtd: number, u: UstawieniaPodatkowe): number {
 
 /** Podatek narastająco (YTD) liniowy: 19%, bez kwoty wolnej i progów */
 export function pitLiniowyYtd(incomeYtd: number, u: UstawieniaPodatkowe): number {
-  return Math.max(0, round2(incomeYtd * u.linearTaxRate));
+  return incomeTaxForBands(Math.round(incomeYtd * 100), u.linearTaxRate);
 }
 
 export function pitYtd(incomeYtd: number, u: UstawieniaPodatkowe): number {
@@ -239,7 +238,10 @@ function podstawyMiesiaca(m: MiesiącId, dane: DaneMiesiaca, u: UstawieniaPodatk
     || kosztyBrutto > 0
     || wynagrodzenie > 0;
   const aktywny = aktywnyPozaUmowaRafala || rafal.total > 0;
-  if (!aktywny) {
+  // Reversals can change tax without starting payroll, minimum health or legacy leasing.
+  const maKorekte = [sprzedazNetto, vatNalezny, kosztyPitFaktury, vatNaliczony, przychodBrutto, kosztyBrutto]
+    .some(value => round2(value) !== 0);
+  if (!aktywny && !maKorekte) {
     return {
       aktywny: false,
       rafal,
@@ -291,7 +293,7 @@ function podstawyMiesiaca(m: MiesiącId, dane: DaneMiesiaca, u: UstawieniaPodatk
   const zyskPrzedPodatkami = wynikOperacyjny.cashBeforeTaxes;
 
   return {
-    aktywny: true,
+    aktywny,
     rafal,
     sprzedazNetto: round2(sprzedazNetto),
     vatNalezny: round2(vatNalezny),
@@ -327,8 +329,7 @@ export function settleMonthTaxes(
  * Liczy podatek dochodowy wszystkich miesięcy narastająco (YTD).
  * pitMiesiac = max(0, pitYtd − pit zapłacony za poprzednie miesiące).
  */
-export function podatkiRoku(data: WorkspaceData): PodatkiMiesiaca[] {
-  const u = getUstawienia(data);
+export function podatkiRoku(data: WorkspaceData, checkInputsFor?: MiesiącId): PodatkiMiesiaca[] {
   const wyniki: PodatkiMiesiaca[] = [];
   let dochodYtd = 0;
   let pitZaplaconyYtd = 0;
@@ -336,6 +337,15 @@ export function podatkiRoku(data: WorkspaceData): PodatkiMiesiaca[] {
 
   for (const m of MIESIACE_ZAKRESU) {
     const dane = (data.miesiace?.[m as MiesiącId] ?? { faktury: [], dni: {}, tankowanie: [], inneKoszty: [], leasing: 0 }) as DaneMiesiaca;
+    const frozen = dane.zamkniety?.locked && dane.zamkniety.rozliczenie?.tax;
+    if (frozen && checkInputsFor !== m) {
+      wyniki.push(frozen);
+      dochodYtd = frozen.dochodYtd;
+      pitZaplaconyYtd = round2(frozen.pitZaplaconyPrzed + frozen.pitMiesiac);
+      vatNadwyzkaDoPrzeniesienia = frozen.vatNadwyzkaDoPrzeniesienia;
+      continue;
+    }
+    const u = getUstawienia(data, m);
     const p = podstawyMiesiaca(m as MiesiącId, dane, u, data.miesiace);
 
     const dochodYtdPrzed = dochodYtd;
@@ -363,7 +373,7 @@ export function podatkiRoku(data: WorkspaceData): PodatkiMiesiaca[] {
       rafal: p.rafal,
       // A cumulative adjustment is a financial event even without new operations.
       // It must not trigger payroll, leasing or an extra health contribution.
-      aktywny: p.aktywny || pitMiesiac > 0,
+      aktywny: p.aktywny || pitMiesiac > 0 || p.dochod !== 0 || vatSaldoMiesiaca !== 0 || p.zyskPrzedPodatkami !== 0,
       sprzedazNetto: p.sprzedazNetto,
       vatNalezny: p.vatNalezny,
       kosztyNetto: p.kosztyNetto,
@@ -414,12 +424,12 @@ export function kosztyWgKategorii(data: WorkspaceData, doMiesiaca: MiesiącId = 
   kategorie: KategoriaSuma[];
   zrodla: { rule: number; ai: number; manual: number };
 } {
-  const u = getUstawienia(data);
   const mapa = new Map<KategoriaKosztu, KategoriaSuma>();
   const zrodla = { rule: 0, ai: 0, manual: 0 };
 
   for (const m of MIESIACE_ZAKRESU) {
     if (m > doMiesiaca) break;
+    const u = getUstawienia(data, m);
     const dane = data.miesiace?.[m as MiesiącId];
     if (!dane) continue;
     const wpisy: (KosztVatInfo & { koszt: number })[] = [
@@ -429,7 +439,7 @@ export function kosztyWgKategorii(data: WorkspaceData, doMiesiaca: MiesiącId = 
       ...((dane.inneKoszty ?? []) as WpisInnegoKosztu[]),
     ];
     for (const w of wpisy) {
-      if (parseNum(w.koszt) <= 0) continue;
+      if (parseNum(w.koszt) === 0) continue;
       const r = rozbijWpis(w, u);
       const cur = mapa.get(r.kategoria) ?? {
         kategoria: r.kategoria,
