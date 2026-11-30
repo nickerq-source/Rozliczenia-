@@ -73,6 +73,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     line("PapiTrans · Rozliczenie wynagrodzenia", 18);
     line(imieKierowcy + " · " + month.nazwa + " 2026", 13);
     line("Z kalendarza: " + formatZl(month.sumaDniowek));
+    if (month.dni.some(day => day.dayType === "urlop")) line("W tym urlop: " + formatZl(month.leaveTotal));
     line("Lista płac netto: " + formatZl(month.payrollNet) + (month.estimated ? " (szacunek)" : ""));
     line("Dopłata ponad listę: " + formatZl(month.additionalPayout));
     line("Do wypłaty: " + formatZl(month.doWyplaty), 14);
@@ -80,7 +81,8 @@ export async function GET(req: NextRequest, { params }: Params) {
     for (const day of month.dni) {
       const orders = formatDayOrders(day.zlecenia, day.stawkaZlecenia, day.kwotaZlecen);
       line([day.data + "  " + (day.postojowe ? "postojowe" : TYP_DNIA_LABEL[day.dayType]),
-        "kółka: " + day.kolka, orders, day.incomplete ? "brak kwoty" : formatZl(day.dniowka)].filter(Boolean).join("  ·  "), 10);
+        day.dayType === "urlop" ? "" : "kółka: " + day.kolka, orders, day.incomplete ? "brak kwoty" : formatZl(day.dniowka),
+        day.leaveEstimated ? "szacunek za 8 h" : ""].filter(Boolean).join("  ·  "), 10);
     }
     return new NextResponse(Buffer.from(await pdf.save()), { headers: {
       "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="wyplata-rafal-2026-${miesiac}.pdf"`, "Cache-Control": "private, no-store",

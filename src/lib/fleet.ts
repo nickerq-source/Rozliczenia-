@@ -63,17 +63,17 @@ export function rafalDayStatus(day: FleetDay, status: FleetDay["status"]): Fleet
     ? { ...day, status, orderBreakdown: undefined } : { ...day, status };
 }
 
-export function fleetDayNet(day: FleetDay): number | null {
+export function fleetDayNet(day: FleetDay, estimatedLeave?: Readonly<Record<string, number>>): number | null {
   if (day.status === "wolne") return 0;
   if (day.status === "postojowe") return RAFAL_POSTOJOWE;
-  if (day.status === "urlop") return day.leaveNet;
+  if (day.status === "urlop") return day.leaveNet ?? estimatedLeave?.[day.date] ?? null;
   if (day.status === "praca_zlecenia" && day.ordersNet === null) return null;
   return sumMoney([day.courses * RAFAL_KOLKO, day.status === "praca_zlecenia" ? day.ordersNet ?? 0 : 0]);
 }
 
 /** An unknown order supplement does not cancel the courses already earned. */
-export function knownFleetDayNet(day: FleetDay): number {
-  return fleetDayNet(day) ?? (day.status === "praca_zlecenia" ? day.courses * RAFAL_KOLKO : 0);
+export function knownFleetDayNet(day: FleetDay, estimatedLeave?: Readonly<Record<string, number>>): number {
+  return fleetDayNet(day, estimatedLeave) ?? (day.status === "praca_zlecenia" ? day.courses * RAFAL_KOLKO : 0);
 }
 export function rafalPayrollSettings(monthId: number, month: Pick<DaneMiesiaca, "rafal">): RafalPayrollSettings {
   return month.rafal?.payrollSettings ?? {
@@ -86,23 +86,51 @@ export function rafalPayrollSettings(monthId: number, month: Pick<DaneMiesiaca, 
   };
 }
 
-export function rafalMonthCost(monthId: number, month: Pick<DaneMiesiaca, "rafal">) {
+// Full-time 8-hour days per monthly settlement period, Poland 2026 (art. 130 KP).
+const NOMINAL_DAYS_2026 = [0, 20, 20, 22, 21, 20, 21, 23, 20, 22, 22, 20, 20];
+
+function cumulativeLeaveCents(net: number, days: number, nominal: number) {
+  return Math.round(Math.round(net * 100) * days / nominal);
+}
+export function standardLeaveNet2026(monthId: number, net: number): number | null {
+  const nominal = NOMINAL_DAYS_2026[monthId];
+  return nominal ? cumulativeLeaveCents(net, 1, nominal) / 100 : null;
+}
+
+function allocateMinimumLeave(monthId: number, days: FleetDay[], net: number): Record<string, number> {
+  const nominal = NOMINAL_DAYS_2026[monthId];
+  const estimates: Record<string, number> = {};
+  const leave = days.filter(d => d.status === "urlop");
+  if (!nominal) return estimates;
+  const availableDays = Math.max(0, nominal - leave.filter(d => d.leaveNet != null).length);
+  // Round the cumulative share so a full month of leave sums to the payslip to the cent.
+  leave.filter(d => d.leaveNet == null).map(d => d.date).sort().slice(0, availableDays).forEach((date, i) => {
+    estimates[date] = (cumulativeLeaveCents(net, i + 1, nominal) - cumulativeLeaveCents(net, i, nominal)) / 100;
+  });
+  return estimates;
+}
+
+export function rafalMonthCost(monthId: number, month: Pick<DaneMiesiaca, "rafal" | "zamkniety">) {
   const days = month.rafal?.days ?? [];
   const settings = rafalPayrollSettings(monthId, month);
   const minimumCalculation = settings.mode === "minimum" ? calculateMinimumPayroll2026(settings) : null;
   const payroll: RafalPayroll | undefined = !settings.enabled ? undefined
     : minimumCalculation ? { ...minimumCalculation, deductibleThisMonth: settings.deductibleThisMonth }
     : month.rafal?.payroll;
-  const calculated = sumMoney(days.map(knownFleetDayNet));
+  const estimatedLeaveByDate: Record<string, number> = month.zamkniety?.locked
+    ? month.zamkniety.rozliczenie?.tax.rafal?.estimatedLeaveByDate ?? {}
+    : settings.enabled && minimumCalculation ? allocateMinimumLeave(monthId, days, minimumCalculation.net) : {};
+  const calculated = sumMoney(days.map(d => knownFleetDayNet(d, estimatedLeaveByDate)));
+  const leaveTotal = sumMoney(days.filter(d => d.status === "urlop").map(d => fleetDayNet(d, estimatedLeaveByDate) ?? 0));
   const charges = payroll ? sumMoney([payroll.employeeIncomeTax, payroll.employeeHealth, payroll.employeeSocial, payroll.employerContributions, payroll.otherDeductions]) : 0;
   const payrollNet = payroll?.net ?? 0;
   // Payslip net is part of the accrued payout, not a cap or an extra payment.
   const additionalPayout = Math.max(0, sumMoney([calculated, -payrollNet]));
   const payout = sumMoney([payrollNet, additionalPayout]);
-  return { calculated, payrollNet, additionalPayout, payout, charges, settings, minimumCalculation,
+  return { calculated, leaveTotal, estimatedLeaveByDate, payrollNet, additionalPayout, payout, charges, settings, minimumCalculation,
     estimated: settings.enabled && settings.mode === "minimum", total: sumMoney([payout, charges]),
     taxCost: payroll?.deductibleThisMonth ? sumMoney([payroll.gross, payroll.employerContributions]) : 0,
-    incomplete: days.some(day => fleetDayNet(day) === null) || (settings.enabled && !payroll)
+    incomplete: days.some(day => fleetDayNet(day, estimatedLeaveByDate) === null) || (settings.enabled && !payroll)
       || (settings.mode === "manual" && !!payroll && days.length > 0 && sumMoney([payrollNet, -calculated]) > 0.01),
     active: days.length > 0 || !!payroll, payroll };
 }

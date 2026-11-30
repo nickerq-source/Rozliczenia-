@@ -35,7 +35,7 @@ export function RafalWorkCalendar({ month, dane, busy, calendar, status }: {
   const displayed = mergeCalendarDrafts(drafts, saved);
   const validDays = displayed.filter(day => { try { validateFleetDay(day, month); return true; } catch { return false; } });
   const invalidDays = displayed.length !== validDays.length;
-  const cost = rafalMonthCost(month, { rafal: { ...dane.rafal, days: validDays } });
+  const cost = rafalMonthCost(month, { zamkniety: dane.zamkniety, rafal: { ...dane.rafal, days: validDays } });
   const disabled = !ready || (busy && !saving) || status === "conflict" || !!dane.zamkniety?.locked;
   const conflictText = conflicts.length ? `Dni zmieniono w innym zapisie: ${conflicts.join(", ")}. Odrzuć szkic i sprawdź zapisane dane przed ponowną edycją.` : "";
 
@@ -64,7 +64,7 @@ export function RafalWorkCalendar({ month, dane, busy, calendar, status }: {
         const working = day.status === "praca" || day.status === "praca_zlecenia";
         const valid = !!entry && validDays.includes(entry);
         const partial = valid && day.status === "praca_zlecenia" && day.ordersNet === null;
-        const amount = valid ? partial ? knownFleetDayNet(day) : fleetDayNet(day) : null;
+        const amount = valid ? partial ? knownFleetDayNet(day) : fleetDayNet(day, cost.estimatedLeaveByDate) : null;
         const noteOpen = notes[date] ?? !!day.note;
         return {
           amount, active: (amount ?? 0) > 0, missingAmount: !!entry, marked: !!drafts[date],
@@ -74,7 +74,8 @@ export function RafalWorkCalendar({ month, dane, busy, calendar, status }: {
           extra: (day.status === "praca_zlecenia" || day.status === "urlop" || noteOpen) && <>
             {day.status === "praca_zlecenia" && <RafalOrderFields day={day} onChange={patch => change(date, patch)} />}
             {partial && <p className="pv-notice">Dniówka obejmuje kółka. Kwota za zlecenia nie została jeszcze podana.</p>}
-            {day.status === "urlop" && <label>Urlop netto z listy płac (zł)<input aria-label={`Urlop ${date}`} inputMode="decimal" type="number" min="0" max="10000000" step="0.01" value={day.leaveNet ?? ""} onChange={e => change(date, { leaveNet: money(e.target.value) })} /></label>}
+            {day.status === "urlop" && <label>Kwota za dzień z listy płac (zł netto)<input aria-label={`Urlop ${date}`} inputMode="decimal" type="number" min="0" max="10000000" step="0.01" placeholder={cost.estimatedLeaveByDate[date]?.toFixed(2)} value={day.leaveNet ?? ""} onChange={e => change(date, { leaveNet: money(e.target.value) })} />
+              {cost.estimatedLeaveByDate[date] !== undefined && <small>Szacunek za 8 godzin z pensji minimalnej. Wpisz kwotę tylko w razie korekty.</small>}</label>}
             {noteOpen && <label>Komentarz<textarea aria-label={`Treść komentarza ${date}`} maxLength={1000} value={day.note} onChange={e => change(date, { note: e.target.value })} /></label>}
           </>,
         };
@@ -88,6 +89,7 @@ export function RafalWorkCalendar({ month, dane, busy, calendar, status }: {
       extraAction={pending > 0 && <button type="button" title="Odrzuć niezapisane zmiany" aria-label="Odrzuć niezapisane zmiany" disabled={!ready || busy} onClick={() => { if (window.confirm("Odrzucić niezapisane dni Rafała? Zapisane dane pozostaną bez zmian.")) calendar.discard(month); }}><IconX size={20} /></button>}>
       {pending > 0 && <p className="pv-notice">Podgląd z niezapisanymi dniami</p>}
       {row("Zarobione z dni i kursów", cost.calculated)}
+      {validDays.some(d => d.status === "urlop") && row("W tym urlop płatny", cost.leaveTotal)}
       {row("Oficjalna część · netto z umowy", cost.payrollNet)}
       {row("Pozostała wypłata ponad netto umowy", cost.additionalPayout)}
       {cost.payrollNet > cost.calculated && row("Uzupełnienie do netto z umowy", Math.round((cost.payrollNet - cost.calculated) * 100) / 100)}

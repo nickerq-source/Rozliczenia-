@@ -232,7 +232,7 @@ export function AdminPreview({ source, updatedAt, live }: { source: WorkspaceDat
       {section === "wiadomosci" && <>{(snapshot.notatki ?? []).filter(n => n.miesiac === month).map(n => <details key={n.id}><summary>{n.kanal === "kierowca" ? "Wątek kierowcy" : "Administratorzy"} · {n.autor}</summary><p className="pv-message">{n.tresc}</p></details>)}{!(snapshot.notatki ?? []).some(n => n.miesiac === month) && <p className="pv-empty">Brak wiadomości w tym miesiącu.</p>}{oldPanel("wiadomosci", "Pisanie wiadomości")}</>}
       {section === "ustawienia" && <>
         <Row label="Forma opodatkowania">{settings.taxForm === "skala" ? "Skala podatkowa" : "Podatek liniowy"}</Row><Row label="Tryb rozliczenia">{settings.incomeTaxScope === "company_division" ? "Odgałęzienie firmy" : "Samodzielne"}</Row><Row label="Domyślny VAT sprzedaży">{settings.defaultSalesVatRate * 100}%</Row>
-        {go("kierowcy", live ? "Umowa i składki Rafała" : "Warunki Rafała · test", "90 zł za kurs, urlop według listy płac", { driver: "rafal", part: "umowa" })}{oldPanel("ustawienia", "Zmiana ustawień")}
+        {go("kierowcy", live ? "Umowa i składki Rafała" : "Warunki Rafała · test", "90 zł za kurs, płatny urlop z umowy", { driver: "rafal", part: "umowa" })}{oldPanel("ustawienia", "Zmiana ustawień")}
       </>}
     </main>
     <footer>Odczyt danych{updatedAt && Number.isFinite(Date.parse(updatedAt)) ? ` z ${new Date(updatedAt).toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw" })}` : ""}.{!live && <> Bez zapisu do bazy.{hasDrafts && <span> Dni Rafała: niezapisane dane testowe.</span>}</>}</footer>

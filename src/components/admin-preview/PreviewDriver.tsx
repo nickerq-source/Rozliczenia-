@@ -5,7 +5,7 @@ import type { DaneMiesiaca, MiesiącId, UstawieniaPodatkowe } from "@/lib/types"
 import { DRIVER_PARTS, PREVIEW_DRIVERS, previewDayNet, previewDriverEntries, type PreviewDay, type PreviewDriverId, type PreviewLocation, type PreviewSection } from "@/lib/admin-preview";
 import { czyTankowanieWliczane, formatDayOrders, formatZl, parseNum, obliczWynagrodzenie, obliczWynikMiesiaca } from "@/lib/business-logic";
 import { RafalOrderFields } from "../admin/RafalOrderFields";
-import { rafalDayStatus } from "@/lib/fleet";
+import { rafalDayStatus, rafalMonthCost } from "@/lib/fleet";
 import { validateFleetDay } from "@/lib/fleet-commands";
 import { getDniMiesiaca, nazwaSkrotDnia, isSobota, isNiedziela } from "@/lib/dates";
 import { maKolka, typDniaMeta } from "@/lib/day-type";
@@ -46,8 +46,9 @@ export function PreviewDriver({ driver, part, onPart, month, dane, months, avail
   const result = obliczWynikMiesiaca(month, dane, settings, months);
   const entries = previewDriverEntries(dane, driver, settings);
   const days = getDniMiesiaca(month);
-  const trialComplete = drafts.length > 0 && drafts.every(d => previewDayNet(d) !== null);
-  const trialNet = trialComplete ? sumMoney(drafts.map(d => previewDayNet(d)!)) : null;
+  const { estimatedLeaveByDate } = rafalMonthCost(month, { zamkniety: dane.zamkniety, rafal: { ...dane.rafal, days: drafts } });
+  const trialComplete = drafts.length > 0 && drafts.every(d => previewDayNet(d, estimatedLeaveByDate) !== null);
+  const trialNet = trialComplete ? sumMoney(drafts.map(d => previewDayNet(d, estimatedLeaveByDate)!)) : null;
   const payrollLabel = isTrial ? live ? "Zarobione z dni · netto" : "Naliczenie testowe" : "Do wypłaty po potrąceniach";
   const accrualValue = trialNet !== null ? formatZl(trialNet) : drafts.length ? "Niepełne dane" : "Brak wpisów";
   const payrollValue = isTrial ? accrualValue : available ? formatZl(result.wynagrodzenieDoWyplaty) : "Brak danych";
@@ -108,7 +109,7 @@ export function PreviewDriver({ driver, part, onPart, month, dane, months, avail
           <label>Status<select aria-label="Status dnia" value={editing.status} onChange={e => setEditing(rafalDayStatus(editing, e.target.value as PreviewDay["status"]))}>{Object.entries(statuses).map(([id, status]) => <option key={id} value={id}>{status.label}</option>)}</select></label>
           {editing.status.startsWith("praca") && <label>Kursy · 90 zł netto<input type="number" min="0" max="100" step="1" required value={editing.courses} onChange={e => setEditing({ ...editing, courses: Number(e.target.value) })} /></label>}
           {editing.status === "praca_zlecenia" && <RafalOrderFields key={editing.date} day={editing} onChange={patch => setEditing({ ...editing, ...patch })} />}
-          {editing.status === "urlop" && <label>Urlop · netto z listy płac<input inputMode="decimal" type="number" min="0" max="1000000" step="0.01" value={editing.leaveNet ?? ""} onChange={e => setEditing({ ...editing, leaveNet: amount(e.target.value) })} /></label>}
+          {editing.status === "urlop" && <label>Urlop · netto z listy płac<input inputMode="decimal" type="number" min="0" max="1000000" step="0.01" value={editing.leaveNet ?? ""} onChange={e => setEditing({ ...editing, leaveNet: amount(e.target.value) })} /><small>Przy minimalnej zostaw puste, aby wyliczyć szacunek za 8 godzin.</small></label>}
         </div>
         {editing.status === "postojowe" && <p>Postojowe: 50 zł netto. Do uzgodnienia z listą płac.</p>}
         <label>Komentarz<textarea maxLength={1000} value={editing.note} onChange={e => setEditing({ ...editing, note: e.target.value })} /></label>
@@ -128,7 +129,7 @@ export function PreviewDriver({ driver, part, onPart, month, dane, months, avail
           const legacy = dane.dni[date];
           const exists = isTrial ? !!trial : available && !!legacy;
           const meta = trial ? statuses[trial.status] : legacy ? { label: typDniaMeta(legacy.dayType).label, short: typDniaMeta(legacy.dayType).krotki } : null;
-          const net = isTrial ? trial ? previewDayNet(trial) : null : exists ? salary.dniowki[date]?.dniowka ?? 0 : null;
+          const net = isTrial ? trial ? previewDayNet(trial, estimatedLeaveByDate) : null : exists ? salary.dniowki[date]?.dniowka ?? 0 : null;
           const label = `${date.slice(8)} ${nazwaSkrotDnia(date)}`;
           return <tr key={date} className={isNiedziela(date) ? "pv-sunday" : isSobota(date) ? "pv-saturday" : undefined}>
             <th scope="row">{isTrial ? <button aria-label={`Edytuj dzień ${date}`} onClick={() => openEditor(trial ?? { date, status: "praca", courses: 0, ordersNet: null, leaveNet: null, note: "" })}>{label}</button> : exists ? <button aria-label={`Szczegóły dnia ${date}`} onClick={() => { setSelectedDate(date); requestAnimationFrame(() => dayDetails.current?.scrollIntoView({ block: "center" })); }}>{label}</button> : label}</th>
@@ -168,7 +169,7 @@ export function PreviewDriver({ driver, part, onPart, month, dane, months, avail
       <h2>Umowa i koszty pracownika</h2>
       {isTrial ? <>
         {live?.payroll}
-        {line("Rodzaj", "Umowa o pracę")}{line("Za kurs na rękę", "90,00 zł")}{line("Postojowe", "50,00 zł netto")}{line("Urlop", "Według listy płac")}{line("Zlecenia", "Kwota wpisana dla dnia")}{!live && line("Podstawa brutto z umowy", "Do uzupełnienia")}{line("Składki i podatek pracownika", live && result.rafal.settings.mode === "minimum" ? "Automatycznie od najniższej krajowej" : "Według listy płac")}
+        {line("Rodzaj", "Umowa o pracę")}{line("Za kurs na rękę", "90,00 zł")}{line("Postojowe", "50,00 zł netto")}{line("Urlop", "Z listy płac lub szacunek z minimalnej za 8 godzin")}{line("Zlecenia", "Kwota wpisana dla dnia")}{!live && line("Podstawa brutto z umowy", "Do uzupełnienia")}{line("Składki i podatek pracownika", live && result.rafal.settings.mode === "minimum" ? "Automatycznie od najniższej krajowej" : "Według listy płac")}
       </> : <>
         {line("Oficjalne wynagrodzenie brutto · ustawienia", formatZl(settings.pracownikBruttoMies))}
         {available && <>{line("Podatek dochodowy pracownika", formatZl(result.podatekDochodowyPracownika))}{line("Zdrowotna pracownika", formatZl(result.skladkaZdrowotnaPracownika))}{line("Pozostałe składki ZUS", formatZl(result.pozostaleSkladkiZusPracownika))}{line("Wypłata i zobowiązania pracownika", formatZl(result.wynagrodzenieDoWyplaty + result.obciazeniaPracownika))}</>}

@@ -38,13 +38,16 @@ export function finalizePeriodLocks(current: WorkspaceData, next: WorkspaceData,
     if (lock.locked && previous?.locked && previous.rozliczenie) lock.rozliczenie = previous.rozliczenie;
     result.miesiace[m] = { ...month, zamkniety: lock };
   }
-  checkClosedPeriodImpact(current, result);
   const newLocks = MIESIACE_ZAKRESU.filter(m => result.miesiace[m]?.zamkniety?.locked && !current.miesiace[m]?.zamkniety?.locked);
-  if (!newLocks.length) return result;
-  const year = podatkiRoku(result);
-  for (const m of newLocks) {
-    const lock = result.miesiace[m]!.zamkniety!;
-    lock.rozliczenie = { version: 1, settings: getUstawienia(result), tax: year.find(row => row.miesiac === m)! };
+  if (newLocks.length) {
+    // Capture the open calculations, including default leave amounts, before freezing them.
+    const open = { ...result, miesiace: { ...result.miesiace } };
+    for (const m of newLocks) open.miesiace[m] = { ...result.miesiace[m]!, zamkniety: undefined };
+    const year = podatkiRoku(open);
+    for (const m of newLocks) {
+      result.miesiace[m]!.zamkniety!.rozliczenie = { version: 1, settings: getUstawienia(result), tax: year.find(row => row.miesiac === m)! };
+    }
   }
+  checkClosedPeriodImpact(current, result);
   return result;
 }

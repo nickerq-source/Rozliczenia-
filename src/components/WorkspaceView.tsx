@@ -14,7 +14,7 @@ import { RaportTab } from "./tabs/RaportTab";
 import { PodatkiDoZaplatyTab } from "./tabs/PodatkiDoZaplatyTab";
 import { ZleceniaTab } from "./tabs/ZleceniaTab";
 import { WiadomosciTab } from "./tabs/WiadomosciTab";
-import { LegendaWyplaty } from "./LegendaWyplaty";
+import { AdminPayrollLegend } from "./LegendaWyplaty";
 import { UstawieniaTab } from "./tabs/UstawieniaTab";
 import { getUstawienia, podatkiRoku } from "@/lib/tax";
 import { companyPeriod } from "@/lib/company-settlement";
@@ -464,7 +464,7 @@ function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
                   onUpdateNotatki={updateNotatki}
                 />
               )}
-              {aktywnaZakladka === "legenda" && isAdmin && <LegendaWyplaty lang="pl" />}
+              {aktywnaZakladka === "legenda" && isAdmin && <AdminPayrollLegend month={aktywnyMiesiac} dane={daneMiesiaca} />}
               {aktywnaZakladka === "ustawienia" && isAdmin && (
                 <UstawieniaTab
                   ustawienia={getUstawienia(data)}

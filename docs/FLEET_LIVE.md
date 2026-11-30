@@ -7,8 +7,16 @@ from the existing admin header. `/admin` and read-only `/admin/podglad` remain.
 
 - Admins can save and edit Rafal's days separately for each month June-December
   2026: work, work+orders, paid leave, standby, off. Course accrual is 90 PLN net,
-  standby 50 PLN net; leave and order amounts are explicitly entered. Missing
-  amounts stay incomplete, not invented zeroes. Zenia's days remain unchanged.
+  standby 50 PLN net. For an active minimum-wage contract, blank paid leave
+  allocates the month's estimated take-home pay over its nominal 8-hour days.
+  Monthly totals are rounded in cents; a payroll override (including zero)
+  takes precedence. Enter the actual amount for a different shift or a manual
+  payslip. This is an allocation of salary, not extra salary or a statutory
+  daily net rate. Missing order amounts remain incomplete. Zenia is unchanged.
+  Previously locked months are not backfilled; new closures freeze the estimates.
+  Sources: [paid leave](https://www.gov.pl/web/rodzina/urlopy-i-zwolnienia-od-pracy),
+  [2026 minimum](https://eli.gov.pl/eli/DU/2025/1242) and
+  [2026 full-time monthly hours](https://rybnik.so.gov.pl/print.php?id=1463&p=new).
 - The new company invoice importer selects Yevhenii Pitianin and Rafal Gustab
   from the driver column, including Polish diacritics, not notes or routes.
   Accepted rows have separate driver summaries but one company invoice total.

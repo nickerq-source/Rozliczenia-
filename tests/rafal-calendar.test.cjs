@@ -87,14 +87,40 @@ test('batch update and undo affect only submitted dates, preserving unrelated da
   assert.throws(() => apply(data, { kind: 'undo', id: data.fleetHistory.at(-1).id }), /później/);
 });
 
-test('statuses preserve comments and amounts; missing leave or order amount stays incomplete', () => {
+test('statuses preserve comments and explicit leave; clearing a leave override restores the minimum estimate', () => {
   const days = [day('2026-11-02'), day('2026-11-03', 3, { status: 'praca_zlecenia', ordersNet: 80.25 }), day('2026-11-04', 0, { status: 'urlop', leaveNet: 150.50, note: 'Paid leave' }), day('2026-11-05', 8, { status: 'postojowe' }), day('2026-11-06', 5, { status: 'wolne' })];
   assert.deepEqual(days.map(fleetDayNet), [180, 350.25, 150.50, 50, 0]);
   const saved = apply(structuredClone(previewFixture), { kind: 'days', month: 11, days });
   assert.equal(rafalMonthCost(11, saved.miesiace[11]).calculated, 730.75);
   assert.equal(rafalMonthCost(11, saved.miesiace[11]).additionalPayout, 0);
   const missing = apply(saved, { kind: 'days', month: 11, days: [day('2026-11-04', 0, { status: 'urlop' })] });
-  assert.equal(rafalMonthCost(11, missing.miesiace[11]).incomplete, true);
+  const cost = rafalMonthCost(11, missing.miesiace[11]);
+  assert.deepEqual([cost.incomplete, cost.calculated, cost.leaveTotal], [false, 760.54, 180.29]);
+});
+
+test('minimum leave: driver, company, locked payroll and calendar reconcile to cents', () => {
+  const { rafalPayrollMonth } = require('../src/lib/driver-payroll.ts');
+  const { finalizePeriodLocks } = require('../src/lib/closed-periods.ts');
+  const source = structuredClone(previewFixture);
+  const dates = getDniMiesiaca(12).filter(s => ![0, 6].includes(new Date(s + 'T12:00Z').getUTCDay()) && !['24','25','31'].includes(s.slice(-2)));
+  assert.equal(dates.length, 20);
+  const saved = apply(source, { kind: 'days', month: 12, days: dates.map(s => day(s, 0, {status:'urlop'})) });
+  const month = saved.miesiace[12], view = m => rafalPayrollMonth(12, m, 'synthetic');
+  const d = view(month);
+  assert.deepEqual([d.dni[0].dniowka, d.leaveTotal, d.sumaDniowek, d.doWyplaty, d.additionalPayout], [180.29,3605.85,3605.85,3605.85,0]);
+  assert.ok(d.dni.every(x => x.leaveEstimated && !x.incomplete));
+  assert.equal(d.dni.reduce((c, x) => c + Math.round(100*x.dniowka), 0), 360585);
+  assert.equal(podatkiMiesiaca(saved, 12).rafal.payout, d.doWyplaty);
+  const candidate = structuredClone(saved);
+  candidate.miesiace[12].zamkniety = { locked:true };
+  const closed = finalizePeriodLocks(saved, candidate).miesiace[12];
+  assert.deepEqual(view(closed).dni, d.dni);
+  assert.equal(closed.zamkniety.rozliczenie.tax.rafal.leaveTotal, d.leaveTotal);
+  assert.equal(view(candidate.miesiace[12]).dni[0].incomplete, true, 'old lock without a snapshot must not acquire an estimate');
+  month.rafal.days = [day(dates[0], 0, {status:'urlop', leaveNet:0}), day(dates[1], 0, {status:'urlop', leaveNet:219.75})];
+  assert.deepEqual(view(month).dni.map(x => [x.dniowka, x.leaveEstimated]), [[0,false],[219.75,false]]);
+  month.rafal.days = [day(dates[0], 0, {status:'urlop'}), day(dates[1], 42)];
+  assert.deepEqual([view(month).doWyplaty, view(month).additionalPayout], [3960.29,354.44]);
 });
 
 test('draft recovery preserves only unsaved changes and refuses another month or corrupt data', () => {

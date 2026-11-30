@@ -85,6 +85,34 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       const errors = []; page.on('pageerror', e => errors.push(e.message)); page.on('dialog', dialog => dialog.accept());
       const base = `http://127.0.0.1:${server.address().port}/admin?miesiac=11`;
       await page.clock.setFixedTime(new Date('2026-11-29T12:00:00Z'));
+      if (process.argv.includes('--rafal-leave-only')) {
+        await page.goto(base + '&menu=firma&zakladka=legenda');
+        const group = page.getByRole('group', {name:'Wybór kierowcy'});
+        await group.getByRole('button', {name:/Żenia/}).waitFor();
+        await page.getByText('Urlop to dzień urlopowy płatny 250 zł.').waitFor();
+        await group.getByRole('button', {name:'Rafał Gustab'}).click();
+        await page.getByRole('heading', {name:'Rafał Gustab · stawki netto'}).waitFor();
+        await page.getByText(/Listopad: ≈ 180,29 zł/).waitFor();
+        assert.equal(await page.getByText('Urlop to dzień urlopowy płatny 250 zł.').count(), 0);
+        const date = '2026-11-03';
+        await page.goto(base + '&menu=kierowcy&kierowca=rafal&widok=wyplata');
+        const saved = page.waitForResponse(async r => r.url().endsWith('/api/admin/fleet') && r.ok() &&
+          (await r.json()).data?.miesiace[11]?.rafal?.days.some(d => d.date === date && d.status === 'urlop'));
+        await page.getByLabel('Status ' + date, {exact:true}).selectOption('urlop');
+        await saved;
+        await page.reload();
+        await page.getByTestId('rafal-day-' + date).getByText('180,29 zł', {exact:true}).waitFor();
+        await page.goto(new URL('/driver', base).href);
+        await page.getByText('W tym urlop: 180,29 zł').waitFor();
+        await page.getByText('180,29 zł', {exact:false}).filter({has:page.getByText('szacunek', {exact:true})}).first().waitFor();
+        await page.getByRole('button', {name:/^(Zasady|Legenda)$/}).click();
+        await page.getByRole('heading', {name:'Rafał Gustab · stawki netto'}).waitFor();
+        await page.getByText(/Listopad: ≈ 180,29 zł/).waitFor();
+        assert.deepEqual(errors, []);
+        await page.close();
+        console.log('PASS payroll legends, saved leave and driver month at width ' + width);
+        continue;
+      }
       if (process.argv.includes('--logistics-period-only')) {
         await page.goto(base + '&menu=firma&zakladka=zlecenia');
         const driver = page.getByLabel('Auto / kierowca');

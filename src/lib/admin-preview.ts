@@ -95,6 +95,6 @@ export function previewMonth(data: WorkspaceData, month: MiesiącId) {
 export type PreviewDay = FleetDay;
 
 /** Trial net amounts only. Not a payroll engine and never an input to company accounting. */
-export function previewDayNet(day: PreviewDay): number | null {
-  return fleetDayNet(day);
+export function previewDayNet(day: PreviewDay, estimatedLeave?: Readonly<Record<string, number>>): number | null {
+  return fleetDayNet(day, estimatedLeave);
 }

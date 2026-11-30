@@ -7,7 +7,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DriverId } from "@/lib/admin-navigation";
 import type { rafalPayrollMonth } from "@/lib/driver-payroll";
 import { logoutPrivateSession } from "@/lib/private-session";
-import { RAFAL_KOLKO, RAFAL_POSTOJOWE } from "@/lib/fleet";
 import { formatDayOrders, formatZl, formatZlCaly } from "@/lib/business-logic";
 import { Card } from "./ui/Card";
 import {
@@ -42,6 +41,7 @@ import { useAppBackLayer, useSwipeNavigation } from "@/lib/mobile-navigation";
 import { getDefaultMonth, ROK } from "@/lib/dates";
 
 interface DzienRozbicie {
+  leaveEstimated?: boolean;
   postojowe?: boolean;
   incomplete?: boolean;
   dayVersion: string;
@@ -124,6 +124,7 @@ export function DriverView({ name, driver }: { name: string; driver: DriverId })
   const categoryHistory = useRef<DriverKategoria[]>([]);
   const [categoryBackDepth, setCategoryBackDepth] = useState(0);
   const t = driverTexts(language);
+  const legendMonth = miesiace?.find(m => m.miesiac === otwarty);
 
   const load = useCallback(async () => {
     try {
@@ -382,7 +383,8 @@ export function DriverView({ name, driver }: { name: string; driver: DriverId })
             </>
           )}
 
-          {kategoria === "legenda" && (driver === "zenia" ? <LegendaWyplaty lang={language} /> : <Card>{language === "pl" ? "Kółko" : "Рейс"}: {RAFAL_KOLKO} zł · {language === "pl" ? "Postojowe" : "Простой"}: {RAFAL_POSTOJOWE} zł</Card>)}
+          {kategoria === "legenda" && <LegendaWyplaty lang={language} driver={driver}
+            basis={legendMonth && "payrollNet" in legendMonth ? legendMonth : undefined} />}
         </main>
       </div>
     </div>
@@ -796,9 +798,10 @@ function DzienWiersz({
 
         {/* Kwota — także dla urlopu (płatny 250 zł), nie dla wolnego/L4 */}
         {d.incomplete && <span>{lang === "pl" ? "Brak kwoty" : "Нет суммы"}</span>}
-        {d.dniowka > 0 && (
+        {(d.dniowka > 0 || (d.dayType === "urlop" && !d.incomplete)) && (
           <span className="shrink-0 text-sm font-bold text-amber-brand tabular-nums">
-            {formatZlCaly(d.dniowka)}
+            {d.dayType === "urlop" ? formatZl(d.dniowka) : formatZlCaly(d.dniowka)}
+            {d.leaveEstimated && <small className="block text-right font-normal text-dim">{lang === "pl" ? "szacunek" : "оценка"}</small>}
           </span>
         )}
 
@@ -914,6 +917,7 @@ function RafalCard({ m, lang, reload }: { m: ReturnType<typeof rafalPayrollMonth
     </div>
     <div className="space-y-2">
       <p>{lang === "pl" ? "Z kalendarza" : "По календарю"}: {formatZl(m.sumaDniowek)}</p>
+      {m.dni.some(day => day.dayType === "urlop") && <p>{lang === "pl" ? "W tym urlop" : "В том числе отпуск"}: {formatZl(m.leaveTotal)}</p>}
       <p>{lang === "pl" ? "Lista płac netto" : "По ведомости нетто"}: {formatZl(m.payrollNet)}
         {m.estimated && (lang === "pl" ? " (szacunek)" : " (оценка)")}</p>
       <p>{lang === "pl" ? "Dopłata ponad listę" : "Доплата"}: {formatZl(m.additionalPayout)}</p>

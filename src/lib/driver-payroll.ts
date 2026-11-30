@@ -16,15 +16,16 @@ export function rafalPayrollMonth(m: MiesiącId, month: Pick<DaneMiesiaca, "rafa
   const dni = (month.rafal?.days ?? []).map(day => {
     const iso = day.date;
     const dayType: DayType = day.status === "postojowe" ? "wolne" : day.status === "praca" ? "pracujacy" : day.status;
-    const amount = fleetDayNet(day);
+    const amount = fleetDayNet(day, calc.estimatedLeaveByDate);
     const parts = day.status === "praca_zlecenia" ? day.orderBreakdown : undefined;
     return { data: iso, dayVersion: JSON.stringify([day.status, day.courses, day.ordersNet, day.leaveNet, amount, ...(parts ? [parts.count, parts.rate] : [])]),
       nrDnia: nrDnia(iso), skrotDnia: nazwaSkrotDnia(iso), sobota: isSobota(iso), niedziela: isNiedziela(iso),
-      dayType, postojowe: day.status === "postojowe", incomplete: amount === null, kolka: day.courses, szkolenie: 0,
+      dayType, leaveEstimated: day.status === "urlop" && day.leaveNet == null && amount !== null,
+      postojowe: day.status === "postojowe", incomplete: amount === null, kolka: day.courses, szkolenie: 0,
       zlecenia: parts?.count ?? 0, stawkaZlecenia: parts?.rate ?? 0, kwotaZlecen: day.status === "praca_zlecenia" ? day.ordersNet ?? 0 : 0, dniowka: amount ?? 0, dodatekNiedzielny: 0 };
   });
   return { miesiac: m, nazwa: POLSKIE_MIESIACE[m], wynagrodzenie: calc.payout, doWyplaty: calc.payout,
-    sumaDniowek: calc.calculated, payrollNet: calc.payrollNet, additionalPayout: calc.additionalPayout,
+    sumaDniowek: calc.calculated, leaveTotal: calc.leaveTotal, payrollNet: calc.payrollNet, additionalPayout: calc.additionalPayout,
     incomplete: calc.incomplete, estimated: calc.estimated, zamkniety: !!month.zamkniety?.locked,
     dni, zgloszenia: visibleReports(month.rafal?.zgloszenia, profileId, dni) };
 }
