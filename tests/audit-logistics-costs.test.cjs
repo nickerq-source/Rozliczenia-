@@ -42,36 +42,58 @@ test("December switches the plate by driver, keeps Artur out of sales and dedupl
   assert.deepEqual(invoiceDriverGroups(savedInvoicePreview(pdf)).map(g => g.net), [100.43, 650.33]);
   assert.deepEqual(["zenia", "rafal"].map(d => previewDriverEntries(month, d).assignedNet), [100.43, 650.33]);
   const november = obliczLogistyka({ miesiace: {} }, 11);
-  assert.deepEqual(november.perAuto.map(c => c.plate), ["KK8108N", "KK2063A", "KK9848Y"]);
+  assert.deepEqual(november.perAuto.map(c => c.plate), ["KK8108N", "KK2063A", "KK9848Y", ""]);
+  assert.equal(november.perAuto.at(-1).kierowca, "Rafał Gustab");
+  assert.equal(november.perAuto.at(-1).bonus, 0);
   month.logistykUstawienia = { liczBonusZaAuta: false };
   assert.equal(obliczLogistyka({ miesiace: { 12: month } }, 12).autaBonus, 0);
 });
-function mixedInvoice(driverNames) {
+function mixedInvoice(driverNames, period) {
   const row = (driverName, orderNumber, orderKind, cost, notes) => ({
-    driverName, orderNumber, orderKind, cost, notes, date: "2026-11-02", vehicleType: "4/10", km: 10,
+    driverName, orderNumber, orderKind, cost, notes, date: `2026-${period}-02`, vehicleType: "4/10", km: 10,
   });
   const rows = [row(zenia, "1/I", "I", 1000, "Transport"), row(rafal, "2/I", "I", 1000, "Transport"),
     row(zenia, "3/D", "D", 500, "Trasa"), row(zenia, "4/I", "I", 200, "Dodatek")];
   const result = settleInvoiceRows(rows, { driverName: driverNames[0], driverNames, vehicleType: "4/10",
-    dateFrom: "2026-11-01", dateTo: "2026-11-30" });
+    dateFrom: `2026-${period}-01`, dateTo: `2026-${period}-30` });
   return { id: "pdf", kwota: 0, pdfImport: saveInvoicePreview(result, "test.pdf", "test") };
 }
-function setup(driverNames) {
-  const month = domyslneDaneMiesiaca(11);
-  month.faktury = [mixedInvoice(driverNames), { id: "other", kwota: 24000 }];
-  return { month, data: { miesiace: { 11: month } } };
+function setup(driverNames, period = 11) {
+  const month = domyslneDaneMiesiaca(period);
+  month.faktury = [mixedInvoice(driverNames, period), { id: "other", kwota: 24000 }];
+  return { month, data: { miesiace: { [period]: month } } };
 }
 
-test("mixed PDF: only booked orders of Żenia reduce profit; the invoice and Rafał are unchanged", () => {
+test("October retains the historical profit share and the old roster", () => {
   for (const [names, booked] of [[[rafal], 0], [[rafal, zenia], 1000], [[zenia], 1000]]) {
-    const { month, data } = setup(names);
+    const { month, data } = setup(names, 10);
     const before = structuredClone(month);
-    const cash = podatkiMiesiaca(data, 11).cashflowPoPodatkach;
-    const r = obliczLogistyka(data, 11);
+    const cash = podatkiMiesiaca(data, 10).cashflowPoPodatkach;
+    const r = obliczLogistyka(data, 10);
     assert.deepEqual([r.zleceniaZeniNetto, r.zleceniaZeniOdjeteOdPodstawy, r.prowizja12], [booked, booked, booked * .12]);
     assert.equal(r.prowizja5, round((cash - booked) * .05));
     assert.deepEqual(month, before);
   }
+});
+
+test("November: saved mixed invoice counts Rafał's orders once but pays no profit share or fourth car", () => {
+  const { month, data } = setup([zenia, rafal]);
+  month.logistykUstawienia = { liczProwizjeNaCzysto: true, prowizjaNaCzystoProcent: 5 };
+  month.zleceniaLog = [
+    { id: "copy", kierowca: "Rafał Gustab", plate: "KK2063A", data: "2026-11-02", wartoscNetto: 1000 },
+    { id: "manual", kierowca: "Rafał Gustab", plate: "", data: "2026-11-04", wartoscNetto: 80 },
+    { id: "art", kierowca: "Artur", plate: "KK2063A", data: "2026-11-02", wartoscNetto: 100 },
+  ];
+  const before = structuredClone(data);
+  const r = obliczLogistyka(data, 11);
+  assert.ok(podatkiMiesiaca(data, 11).cashflowPoPodatkach > 0);
+  const car = name => r.perAuto.find(c => c.kierowca === name);
+  assert.deepEqual([car("Rafał Gustab").liczbaZlecen, car("Rafał Gustab").zleceniaNetto, car("Artur").zleceniaNetto], [2, 1080, 100]);
+  assert.deepEqual([r.prowizja5, r.podstawa5, r.prowizja12, r.autaBonus, r.razem], [0, 0, 261.60, 600, 861.60]);
+  const publicMonth = logisticsStatement(data, 11).miesiace.find(m => m.miesiac === 11);
+  assert.equal(publicMonth.razem, r.razem);
+  assert.ok(!("prowizja5" in publicMonth));
+  assert.deepEqual(data, before);
 });
 
 test("empty booked rows are authoritative; legacy imports with only source rows obey sale filters", () => {
@@ -86,16 +108,16 @@ test("empty booked rows are authoritative; legacy imports with only source rows 
 });
 
 test("0% from orders has exactly the same financial effect as disabling order commission", () => {
-  const { month, data } = setup([zenia, rafal]);
+  const { month, data } = setup([zenia, rafal], 10);
   const amounts = settings => {
     month.logistykUstawienia = settings;
-    const r = obliczLogistyka(data, 11);
+    const r = obliczLogistyka(data, 10);
     return [r.prowizja12, r.zleceniaZeniOdjeteOdPodstawy, r.podstawa5, r.prowizja5, r.razem];
   };
   const zero = amounts({ prowizjaZlecenProcent: 0 });
   assert.deepEqual(zero, amounts({ liczProwizjeZlecen: false }));
   assert.deepEqual(zero.slice(0, 2), [0, 0]);
-  assert.equal(zero[2], podatkiMiesiaca(data, 11).cashflowPoPodatkach);
+  assert.equal(zero[2], podatkiMiesiaca(data, 10).cashflowPoPodatkach);
 });
 
 test("role payload omits profit fields, including per-car commission, for disabled and zero rates", () => {

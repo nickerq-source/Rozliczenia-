@@ -63,7 +63,7 @@ export function ZleceniaTab({
 }) {
   const [fData, setFData] = useState(todayInMonth(miesiac));
   const cars = logisticsCars(miesiac);
-  const [fPlate, setFPlate] = useState(cars[0].plate);
+  const [driver, setDriver] = useState(cars[0].kierowca);
   const [fNetto, setFNetto] = useState<number>(0);
   const [fOpis, setFOpis] = useState("");
   const [sekcja, setSekcja] = useState<SekcjaZlecen>("rozliczenie");
@@ -71,11 +71,8 @@ export function ZleceniaTab({
   const dane = data.miesiace?.[miesiac];
   const reczne = (dane?.zleceniaLog ?? []).map(z => orderForPeriod(z, miesiac));
   const fakturyZlecenLog = dane?.fakturyZlecenLog ?? [];
-  const ustawieniaLogistyka = useMemo(
-    () => getLogistykUstawienia(dane?.logistykUstawienia),
-    [dane?.logistykUstawienia]
-  );
   const rozliczenie = useMemo(() => obliczLogistyka(data, miesiac), [data, miesiac]);
+  const ustawieniaLogistyka = rozliczenie.ustawienia;
   const pominieteDuplikatyIds = useMemo(
     () => new Set(rozliczenie.pominieteDuplikatyReczne.map((order) => order.id)),
     [rozliczenie.pominieteDuplikatyReczne]
@@ -88,7 +85,7 @@ export function ZleceniaTab({
 
   function dodaj() {
     if (fNetto <= 0) return;
-    const auto = cars.find((a) => a.plate === fPlate);
+    const auto = cars.find((a) => a.kierowca === driver);
     if (!auto) return;
     const wpis = {
       id: uuidv4(),
@@ -108,7 +105,7 @@ export function ZleceniaTab({
       entity: "zlecenie",
       entityId: wpis.id,
       newValue: { plate: wpis.plate, kierowca: wpis.kierowca, netto: wpis.wartoscNetto },
-      description: `${userName} dodał zlecenie: ${auto.kierowca} (${auto.plate}) ${formatZlCaly(wpis.wartoscNetto)} netto`,
+      description: `${userName} dodał zlecenie: ${auto.kierowca}${auto.plate ? ` (${auto.plate})` : ""} ${formatZlCaly(wpis.wartoscNetto)} netto`,
       url: `/admin?miesiac=${miesiac}&zakladka=zlecenia`,
     });
     setFNetto(0);
@@ -282,7 +279,7 @@ export function ZleceniaTab({
           <LogistykProwizja5Breakdown rozliczenie={rozliczenie} details={rozliczenie.rafalProfit} />
           <PriorCommissionOrders rows={rozliczenie.powtorzoneZlecenia} />
           <Wiersz
-            label={`Za auta (${cars.length} × ${formatZl(rozliczenie.ustawienia.bonusZaAuto)})${rozliczenie.ustawienia.liczBonusZaAuta ? "" : " — wyłączone"}`}
+            label={`Za auta (${cars.filter(a => a.plate).length} × ${formatZl(rozliczenie.ustawienia.bonusZaAuto)})${rozliczenie.ustawienia.liczBonusZaAuta ? "" : " — wyłączone"}`}
             value={rozliczenie.autaBonus}
           />
           <div className="flex items-center justify-between border-t border-line pt-2 text-base font-extrabold">
@@ -298,7 +295,7 @@ export function ZleceniaTab({
           {rozliczenie.perAuto.map((a) => (
             <div key={a.plate} className="rounded-xl border border-line bg-surface2 p-3">
               <p className="text-sm font-bold text-white">{a.kierowca}</p>
-              <p className="text-[10px] uppercase tracking-wide text-dim">{a.plate}</p>
+              <p className="text-[10px] text-dim">{a.plate || "Bez bonusu za auto"}</p>
               <div className="mt-2 space-y-0.5 text-[11px]">
                 <div className="flex justify-between"><span className="text-dim">Zleceń</span><span className="tabular-nums text-ink">{a.liczbaZlecen}</span></div>
                 <div className="flex justify-between"><span className="text-dim">Netto zleceń</span><span className="tabular-nums text-ink">{formatZl(a.zleceniaNetto)}</span></div>
@@ -393,9 +390,9 @@ export function ZleceniaTab({
           </label>
           <label className="text-[11px] font-semibold text-dim">
             Auto / kierowca
-            <select value={fPlate} onChange={(e) => setFPlate(e.target.value)} className={inputCls}>
+            <select value={driver} onChange={(e) => setDriver(e.target.value)} className={inputCls}>
               {cars.map((a) => (
-                <option key={a.plate} value={a.plate}>{a.kierowca} — {a.plate}</option>
+                <option key={a.kierowca} value={a.kierowca}>{a.kierowca}{a.plate ? ` · ${a.plate}` : ""}</option>
               ))}
             </select>
           </label>
@@ -442,7 +439,7 @@ export function ZleceniaTab({
               <div key={z.id} className={`flex items-center gap-3 py-2 ${pominietyDuplikat ? "opacity-60" : ""}`}>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm text-ink">
-                    <span className="tabular-nums">{ddmm(z.data)}</span> · {z.kierowca} <span className="text-dim">({z.plate})</span>
+                    <span className="tabular-nums">{ddmm(z.data)}</span> · {z.kierowca} {z.plate && <span className="text-dim">({z.plate})</span>}
                     {z.opis ? <span className="text-dim"> · {z.opis}</span> : null}
                   </p>
                   {z.dodanyBy ? <p className="text-[10px] text-dim/60">wpisał: {z.dodanyBy}</p> : null}

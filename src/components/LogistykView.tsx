@@ -171,7 +171,7 @@ function MiesiacCard({ m, biezacy }: { m: PublicLogisticsMonth; biezacy: Miesią
         {"naCzysto" in m && <LogistykProwizja5Breakdown rozliczenie={m} />}
         <PriorCommissionOrders rows={m.powtorzoneZlecenia} />
         <Wiersz
-          label={`Za auta (${m.perAuto.length} × ${formatZl(m.ustawienia.bonusZaAuto)})${m.ustawienia.liczBonusZaAuta ? "" : " — wyłączone"}`}
+          label={`Za auta (${m.perAuto.filter(a => a.plate).length} × ${formatZl(m.ustawienia.bonusZaAuto)})${m.ustawienia.liczBonusZaAuta ? "" : " — wyłączone"}`}
           value={m.autaBonus}
         />
         <Wiersz label={`Należne narastająco do: ${POLSKIE_MIESIACE[Math.min(m.miesiac, biezacy)]}`} value={m.nalezneNarastajaco} />
@@ -181,7 +181,7 @@ function MiesiacCard({ m, biezacy }: { m: PublicLogisticsMonth; biezacy: Miesią
         {m.perAuto.map((a) => (
           <div key={a.plate} className="rounded-xl border border-line bg-surface2 p-3">
             <p className="text-sm font-bold text-white">{a.kierowca}</p>
-            <p className="text-[10px] uppercase tracking-wide text-dim">{a.plate}</p>
+            <p className="text-[10px] text-dim">{a.plate || "Bez bonusu za auto"}</p>
             <div className="mt-2 space-y-0.5 text-[11px]">
               <div className="flex justify-between"><span className="text-dim">Zleceń</span><span className="tabular-nums text-ink">{a.liczbaZlecen}</span></div>
               <div className="flex justify-between"><span className="text-dim">Netto zleceń</span><span className="tabular-nums text-ink">{formatZl(a.zleceniaNetto)}</span></div>
@@ -234,7 +234,7 @@ function MiesiacCard({ m, biezacy }: { m: PublicLogisticsMonth; biezacy: Miesią
               <div key={z.id} className="flex items-center justify-between gap-2 py-1.5 text-[12px]">
                 <span className="min-w-0 break-words text-ink">
                   <span className="tabular-nums">{ddmm(z.data)}</span> · {z.kierowca}{" "}
-                  <span className="text-dim">({z.plate})</span>
+                  {z.plate && <span className="text-dim">({z.plate})</span>}
                   {z.opis ? <span className="text-dim"> · {z.opis}</span> : null}
                 </span>
                 <span className="shrink-0 tabular-nums font-bold text-white">{formatZl(z.wartoscNetto)}</span>

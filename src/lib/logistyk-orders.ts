@@ -7,7 +7,7 @@ import type {
 } from "./types";
 import { applyInvoiceCorrection, invoiceRowKey, isAdditionalInvoiceRow, orderKey, resolveInvoiceOverrides, settleInvoiceRows } from "./invoice-settlement";
 
-import { ARTUR, ARTUR_OLD, NEW_ROSTER_MONTH, RAFAL, ZENIA } from "./logistyk-auta";
+import { ARTUR, ARTUR_OLD, NEW_ROSTER_MONTH, RAFAL, rafalForPeriod, ZENIA } from "./logistyk-auta";
 import { ARTUR_INVOICE_NAME, fleetDriverKey, FLEET_DRIVERS } from "./driver-identity";
 type AutomaticDriver = { plate: string; kierowca: string };
 
@@ -24,7 +24,7 @@ function resolveAuto(row: PDFImportDiagnosticRow, month: number): AutomaticDrive
   const artur = month >= NEW_ROSTER_MONTH ? ARTUR : ARTUR_OLD;
   const name = fleetDriverKey(row.driverName);
   if (name === FLEET_DRIVERS[0]) return ZENIA;
-  if (name === FLEET_DRIVERS[1]) return month >= NEW_ROSTER_MONTH ? RAFAL : null;
+  if (name === FLEET_DRIVERS[1]) return rafalForPeriod(month);
   if (name === ARTUR_INVOICE_NAME) return artur;
   if (row.source) return null;
   const driver = normalize(row.driverName);
@@ -178,7 +178,7 @@ export function extractAutomaticLogisticsOrderResult(
       const month = settlementMonth ?? Number(corrected.date?.slice(5, 7));
       const auto = resolveAuto(corrected, month);
       const key = invoiceRowKey(corrected.orderNumber);
-      const isCompanyDriver = auto === ZENIA || auto === RAFAL;
+      const isCompanyDriver = auto === ZENIA || auto?.kierowca === RAFAL.kierowca;
       const sale = isCompanyDriver ? bookedOrders.get(key) : undefined;
       const row = sale ?? corrected;
       const override = overrides.find(item => invoiceRowKey(item.transportOrderId) === key);

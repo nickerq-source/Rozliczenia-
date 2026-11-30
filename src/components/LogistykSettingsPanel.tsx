@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { LogistykUstawienia, MiesiącId } from "@/lib/types";
 import { POLSKIE_MIESIACE } from "@/lib/dates";
 import { NumInput } from "./ui/NumInput";
-import { NEW_ROSTER_MONTH } from "@/lib/logistyk-auta";
+import { NEW_ROSTER_MONTH, profitShareScope } from "@/lib/logistyk-auta";
 import { Card, CardTitle } from "./ui/Card";
 import { IconCheck } from "./ui/icons";
 
@@ -48,7 +48,7 @@ export function LogistykSettingsPanel({
           />
         </SettingRow>
 
-        <SettingRow
+        {profitShareScope(miesiac) === "none" ? <p className="py-3 text-sm text-dim">Bonus od wyniku auta Rafała obowiązuje od grudnia 2026. W listopadzie nie jest naliczany.</p> : <SettingRow
           checked={draft.liczProwizjeNaCzysto}
           onChecked={(value) => set("liczProwizjeNaCzysto", value)}
           title={miesiac >= NEW_ROSTER_MONTH ? "Bonus od wyniku auta Rafała" : "Prowizja od kwoty na czysto"}
@@ -61,13 +61,13 @@ export function LogistykSettingsPanel({
             disabled={!draft.liczProwizjeNaCzysto}
             suffix="%"
           />
-        </SettingRow>
+        </SettingRow>}
 
         <SettingRow
           checked={draft.liczBonusZaAuta}
           onChecked={(value) => set("liczBonusZaAuta", value)}
           title="Bonus za auta"
-          description="Stała kwota za każde auto widoczne w rozliczeniu logistyka."
+          description="Stała kwota za każde rozliczane auto. Auto Rafała wchodzi do tego bonusu od grudnia 2026."
         >
           <RateInput
             label="Za jedno auto"

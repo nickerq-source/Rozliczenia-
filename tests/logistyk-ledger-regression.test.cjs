@@ -65,6 +65,15 @@ test("L1: overlapping documents pay Artur once across the November/December plat
   assert.equal(obliczLogistyka(data, 12).prowizja12, 9, "no commission was earned in November");
 });
 
+test("Rafał's November order is not commissioned again on the December plate", () => {
+  const repeated = row("92/I", R, 80);
+  const data = { miesiace: { 11: month(11, invoice("A", [repeated])),
+    12: month(12, invoice("B", [repeated, row("93/I", R, 40)])) } };
+  const [nov, dec] = [11, 12].map(m => obliczLogistyka(data, m));
+  assert.deepEqual([nov.prowizja12, nov.prowizja5, dec.prowizja12], [9.6, 0, 4.8]);
+  assert.deepEqual(dec.powtorzoneZlecenia.map(z => [z.numer, z.miesiacPierwszy]), [["92/I", 11]]);
+});
+
 test("L2: exclusion on A never cancels an accepted order on B, in either invoice order", () => {
   const order = row("31/I", R, 20);
   const rejected = invoice("A", [row("30/D", Z, 100), order],

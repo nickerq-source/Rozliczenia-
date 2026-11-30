@@ -41,7 +41,7 @@ export function LogistykPdfOrderRow({
         <div className="min-w-0">
           <p className="text-sm text-ink">
             <span className="tabular-nums">{ddmm(order.data)}</span> · {order.kierowca}{" "}
-            <span className="text-dim">({order.plate})</span>
+            {order.plate && <span className="text-dim">({order.plate})</span>}
           </p>
           <p className="truncate text-[11px] text-dim">{order.opis}</p>
         </div>

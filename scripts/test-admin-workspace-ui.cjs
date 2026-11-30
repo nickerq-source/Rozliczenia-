@@ -85,6 +85,30 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       const errors = []; page.on('pageerror', e => errors.push(e.message)); page.on('dialog', dialog => dialog.accept());
       const base = `http://127.0.0.1:${server.address().port}/admin?miesiac=11`;
       await page.clock.setFixedTime(new Date('2026-11-29T12:00:00Z'));
+      if (process.argv.includes('--logistics-period-only')) {
+        await page.goto(base + '&menu=firma&zakladka=zlecenia');
+        const driver = page.getByLabel('Auto / kierowca');
+        await driver.selectOption({ label: 'Rafał Gustab' });
+        await page.getByText('Rafał Gustab', { exact: true }).filter({ visible: true }).first().waitFor();
+        await page.getByText(/Za auta \(3 ×/).waitFor();
+        await page.getByLabel('Wartość netto').fill('125');
+        const saved = page.waitForResponse(async r => r.url().includes('/api/workspace/') && r.request().method() === 'PUT' && r.ok() &&
+          (await r.json()).data?.miesiace[11]?.zleceniaLog?.some(z => z.kierowca === 'Rafał Gustab' && z.wartoscNetto === 125));
+        await page.getByRole('button', { name: 'Dodaj zlecenie', exact: true }).click();
+        await saved;
+        await page.reload();
+        await page.getByText(/Za auta \(3 ×/).waitFor();
+        await page.getByText('125,00 zł', { exact: true }).first().waitFor();
+        await page.getByRole('button', { name: 'Ustawienia', exact: true }).last().click();
+        await page.getByText(/W listopadzie nie jest naliczany/).waitFor();
+        await page.goto(base.replace('miesiac=11', 'miesiac=12') + '&menu=firma&zakladka=zlecenia');
+        await driver.selectOption({ label: 'Rafał Gustab · KK2063A' });
+        await page.getByText(/Za auta \(4 ×/).waitFor();
+        assert.deepEqual(errors, []);
+        await page.close();
+        console.log('PASS November and December logistics at width ' + width);
+        continue;
+      }
       if (process.argv.includes('--cost-entry-only')) {
         await page.goto(base + '&menu=firma&zakladka=koszty');
         for (const owner of ['firma', 'rafal', 'zenia']) {

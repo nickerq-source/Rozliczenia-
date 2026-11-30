@@ -9,7 +9,7 @@ import {
 } from "./types";
 import { podatkiMiesiaca } from "./tax";
 import { fleetDriverKey } from "./driver-identity";
-import { logisticsCars, NEW_ROSTER_MONTH, orderForPeriod, RAFAL, ZENIA } from "./logistyk-auta";
+import { logisticsCars, orderForPeriod, profitShareScope, RAFAL, ZENIA } from "./logistyk-auta";
 import { rafalProfitForLogistics } from "./logistyk-rafal";
 import { MIESIACE_ZAKRESU, ROK } from "./dates";
 import { parseNum } from "./business-logic";
@@ -115,6 +115,7 @@ export function logisticsStatement(data: WorkspaceData, biezacy = logisticsCurre
 function monthOrders(data: WorkspaceData, miesiac: MiesiącId, prior: Map<string, MiesiącId>) {
   const dane = data.miesiace?.[miesiac];
   const ustawienia = getLogistykUstawienia(dane?.logistykUstawienia);
+  if (profitShareScope(miesiac) === "none") ustawienia.liczProwizjeNaCzysto = false;
   const reczne = (dane?.zleceniaLog ?? []).filter((z) => parseNum(z.wartoscNetto) > 0).map(z => orderForPeriod(z, miesiac));
   const fakturyDamiana = ustawienia.liczFakturyDamiana ? (dane?.fakturyZlecenLog ?? []) : [];
   const automaticResult = extractAutomaticLogisticsOrderResult(
@@ -182,16 +183,17 @@ function settleLogisticsMonth(data: WorkspaceData, miesiac: MiesiącId, orders: 
   const prowizjaZlecenRate = ustawienia.liczProwizjeZlecen
     ? ustawienia.prowizjaZlecenProcent / 100
     : 0;
-  const rafalOnly = miesiac >= NEW_ROSTER_MONTH;
+  const scope = profitShareScope(miesiac);
+  const rafalOnly = scope === "rafal";
   const rafalProfit = rafalOnly ? rafalProfitForLogistics(data, miesiac, tax,
     prowizjaZlecenRate > 0 ? [...automatyczne, ...reczneDoRozliczenia] : []) : undefined;
   const naCzysto = rafalProfit?.afterTax ?? tax.cashflowPoPodatkach;
-  const zleceniaZeniOdjeteOdPodstawy = !rafalOnly && prowizjaZlecenRate > 0 ? zeniNetto : 0;
+  const zleceniaZeniOdjeteOdPodstawy = scope === "legacy" && prowizjaZlecenRate > 0 ? zeniNetto : 0;
   const prowizjaNaCzystoRate = ustawienia.liczProwizjeNaCzysto
     ? ustawienia.prowizjaNaCzystoProcent / 100
     : 0;
   const { base: podstawa5, commission: prowizja5 } = calculateLogisticsProfitShare(
-    naCzysto,
+    scope === "none" ? 0 : naCzysto,
     rafalProfit?.ordersNet ?? zleceniaZeniOdjeteOdPodstawy,
     prowizjaNaCzystoRate
   );
@@ -199,8 +201,10 @@ function settleLogisticsMonth(data: WorkspaceData, miesiac: MiesiącId, orders: 
   const bonusZaAuto = ustawienia.liczBonusZaAuta ? ustawienia.bonusZaAuto : 0;
 
   const perAuto: LogistykAutoRozliczenie[] = logisticsCars(miesiac).map((auto) => {
-    const reczneAuta = reczneDoRozliczenia.filter((order) => order.plate === auto.plate);
-    const automatyczneAuta = automatyczne.filter((order) => order.plate === auto.plate);
+    const bonus = auto.plate ? bonusZaAuto : 0;
+    const belongs = (order: ZlecenieLog) => order.plate === auto.plate && (!!auto.plate || order.kierowca === auto.kierowca);
+    const reczneAuta = reczneDoRozliczenia.filter(belongs);
+    const automatyczneAuta = automatyczne.filter(belongs);
     let netto = r2(
       reczneAuta.reduce((sum, order) => sum + parseNum(order.wartoscNetto), 0)
       + automatyczneAuta.reduce((sum, order) => sum + parseNum(order.wartoscNetto), 0)
@@ -219,9 +223,9 @@ function settleLogisticsMonth(data: WorkspaceData, miesiac: MiesiącId, orders: 
       liczbaZlecen: liczba,
       zleceniaNetto: netto,
       prowizja12: prowizja12Auto,
-      bonus: bonusZaAuto,
+      bonus,
       prowizja5: prowizja5Auto,
-      lacznie: r2(prowizja12Auto + bonusZaAuto + prowizja5Auto),
+      lacznie: r2(prowizja12Auto + bonus + prowizja5Auto),
       automatyczne: jestAutoZeni || automatyczneAuta.length > 0,
     };
   });
