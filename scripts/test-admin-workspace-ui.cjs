@@ -86,6 +86,51 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       const errors = []; page.on('pageerror', e => errors.push(e.message)); page.on('dialog', dialog => dialog.accept());
       const base = `http://127.0.0.1:${server.address().port}/admin?miesiac=11`;
       await page.clock.setFixedTime(new Date('2026-11-29T12:00:00Z'));
+      if (process.argv.includes('--report-labels-only')) {
+        state.miesiace[11].leasing = 1200;
+        state.miesiace[11].inneKoszty.push({id:'entry-fee', data:'2026-11-02', nazwa:'Wpłata początkowa',
+          companyExpense:true, kategoria:'leasing', koszt:5000, amountMode:'netto', vatRate:'0.23', hasInvoice:true});
+        await page.goto(base + '&menu=firma&zakladka=raport');
+        const toggle = page.getByText('Co składa się na leasing?', {exact:true});
+        await toggle.click();
+        const listing = toggle.locator('..');
+        assert.equal(await listing.getByText('Wpłata początkowa', {exact:true}).locator('..').innerText().then(s => s.replace(/\s+/g,' ')), 'Wpłata początkowa 6150,00 zł');
+        await listing.getByText('Kwota z pola miesięcznego', {exact:true}).waitFor();
+        await page.getByText('Leasing razem (brutto)', {exact:true}).locator('..').getByText(formatZl(7350), {exact:true}).waitFor();
+        await page.getByText('Wynik transportu po kosztach i podatkach', {exact:true}).first().waitFor();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'report fits viewport');
+        await page.screenshot({path:path.join(out, width+'-report-labels.png')});
+        await page.getByRole('navigation', {name:'Działy firmy'}).getByRole('button',{name:'Zlecenia',exact:true}).click();
+        await page.getByText('Razem dla logistyka z tego auta',{exact:true}).first().waitFor();
+        assert.deepEqual(errors,[]);
+        assert.deepEqual(writes,[]);
+        await page.close();
+        console.log('PASS report lease disclosure and logistics labels at width '+width);
+        continue;
+      }
+      if (process.argv.includes('--company-payer-only')) {
+        state.miesiace[11].inneKoszty = [{id:'lease-legacy-flag', data:'2026-11-02', nazwa:'Wpłata początkowa',
+          companyExpense:true, kategoria:'leasing', koszt:40000, paidBy:'Firma', includeInSplit:true, settleWithCompany:true,
+          hasInvoice:true, amountMode:'brutto', vatRate:'0.23', vatDeductionPercent:100, vatDeductible:true}];
+        await page.goto(base + '&menu=firma&zakladka=koszty');
+        const lease = page.getByRole('group',{name:'Pozycja leasingu'});
+        const note = lease.getByText(/Zapłacono z pieniędzy firmy/);
+        await note.waitFor();
+        assert.equal(await lease.getByRole('button',{name:/50\/50|wobec Firmy/}).count(),0);
+        for (const [payer,other] of [['Damian','Artura'],['Artur','Damiana'],['Firma',null]]) {
+          const persisted = page.waitForResponse(r => r.url().includes('/api/workspace/') && r.request().method()==='PUT' && r.ok());
+          await lease.getByLabel('Kto zapłacił?').selectOption(payer);
+          await persisted;
+          await page.reload();
+          if (other) await lease.getByText(new RegExp('Udział ' + other + ': 20\\s000,00 zł')).waitFor();
+          else await note.waitFor();
+          assert.equal(await lease.getByLabel('Kto zapłacił?').inputValue(),payer);
+        }
+        assert.deepEqual(errors,[]);
+        await page.close();
+        console.log('PASS company and private lease payments at width ' + width);
+        continue;
+      }
       if (process.argv.includes('--rafal-leave-only')) {
         await page.goto(base + '&menu=firma&zakladka=legenda');
         const group = page.getByRole('group', {name:'Wybór kierowcy'});
@@ -274,7 +319,7 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       await startTiles.screenshot({ path: path.join(out, `${width}-start-signs.png`) });
       assert.equal(await company().count(), 0); await layout('start');
       await page.getByRole('button', { name: 'Menu główne', exact: true }).click();
-      await page.getByText(/Rachunek zysków i strat/).waitFor();
+      await page.getByRole('heading', { name: /Rozliczenie transportu ·/ }).waitFor();
       const menuAccent = await menu().getByRole('button', { name: 'Menu główne' }).evaluate(el => getComputedStyle(el).color);
       assert.equal(await page.getByRole('button', { name: 'Oznacz jako wypłacone', exact: true }).count(), 0);
       await layout('company');
@@ -534,11 +579,11 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       assert.equal(state.podatkiOplacone[11].oplacono, true);
       assert.deepEqual(await checkCompanyTax(11), novemberTax, 'paid marker never changes income, costs or tax');
       await page.getByRole('button', { name: 'Cze', exact: true }).click();
-      await page.getByRole('heading', { name: 'Czerwiec 2026 · cała firma', exact: true }).waitFor();
+      await page.getByRole('heading', { name: 'Dział transportu · Czerwiec 2026', exact: true }).waitFor();
       assert.equal((await checkCompanyTax(6)).rafal.charges, 0);
       await layout('june-taxes');
       await page.getByRole('button', { name: 'Lis', exact: true }).click();
-      await page.getByRole('heading', { name: 'Listopad 2026 · cała firma', exact: true }).waitFor();
+      await page.getByRole('heading', { name: 'Dział transportu · Listopad 2026', exact: true }).waitFor();
       await checkCompanyTax(11);
       await page.goBack(); await company().getByRole('button', { name: 'Koszty', exact: true }).waitFor();
       await page.getByRole('button', { name: 'Lis', exact: true }).click();

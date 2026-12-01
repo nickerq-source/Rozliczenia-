@@ -71,8 +71,8 @@ export function TransportTaxPanel({ tax, result, entries = [], busy, save, legac
       <dl>
         <Row label="Sprzedaż transportu bez VAT" amount={tax.sprzedazNetto} />
         <Row label="Faktury brutto (razem z VAT)" amount={t.revenueGross} strong />
-        <Row label="− Koszty transportu bez podatków i składek" amount={costs} />
-        <Row label="− Naliczono dla właściciela" amount={t.taxLiabilities} />
+        <Row label="− Wypłaty kierowców i zakupy brutto" amount={costs} />
+        <Row label="− Podatki i składki naliczone za miesiąc" amount={t.taxLiabilities} />
         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2 border-t border-line py-3 font-bold">
           <dt>{t.finalCash < 0 ? "Niedobór po kosztach i podatkach" : "Zostaje po kosztach i podatkach"}</dt>
           <dd data-testid="transport-final" className={`text-xl tabular-nums ${t.finalCash < 0 ? "text-red-300" : "text-green-300"}`}>{formatZl(t.finalCash)}</dd>
@@ -81,7 +81,7 @@ export function TransportTaxPanel({ tax, result, entries = [], busy, save, legac
       <details className="border-t border-line"><summary className="cursor-pointer py-3 text-sm font-semibold">Koszty i składniki przelewu</summary>
         <dl><Row label="Wypłata Żeni" amount={result.wynagrodzenieDoWyplaty} /><Row label="Wypłata Rafała" amount={tax.rafal.payout} />
           <Row label="Paliwo" amount={result.paliwo} /><Row label="Inne koszty" amount={result.inne} /><Row label="Leasing" amount={result.leasing} />
-          <Row label="Razem koszty transportu" amount={costs} strong />
+          <Row label="Razem wypłaty i zakupy brutto" amount={costs} strong />
           <Row label="VAT do rozliczenia po odliczeniach" amount={Math.max(0, tax.vatDoZaplaty)} />
           <Row label="Rezerwa na podatek dochodowy właściciela" amount={tax.pitMiesiac} />
           <Row label="Rezerwa na zdrowotną właściciela" amount={tax.zdrowotna} />

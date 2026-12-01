@@ -331,7 +331,7 @@ export function PodsumowanieTab({
     ["Pozostałe składki ZUS pracownika (Żenia)", wynik.pozostaleSkladkiZusPracownika],
     ["Rafał · zobowiązania z umowy", wynik.rafal.charges],
     ["Razem podatki i zobowiązania", podatki ? companyTaxLiabilities(podatki) : 0],
-    ["Realnie zostaje po wszystkich kosztach i podatkach", podatki?.cashflowPoPodatkach ?? wynik.zysk],
+    [podatki ? "Wynik transportu po kosztach i podatkach" : "Wynik transportu przed podatkami", podatki?.cashflowPoPodatkach ?? wynik.zysk],
     ["Koszty bez dokumentów", sumMoney(kosztyBezDokumentu.map(k => k.kwotaBrutto))],
     ...(period ? cumulativeStatementRows(period) : []),
   ];
@@ -492,7 +492,7 @@ export function PodsumowanieTab({
       {scope !== "payroll" && <>
       <Card>
         <h2 className="text-lg font-bold text-white mb-4">
-          {POLSKIE_MIESIACE[miesiac]} 2026 — Rachunek zysków i strat
+          Rozliczenie transportu · {POLSKIE_MIESIACE[miesiac]} 2026
         </h2>
 
         {/* PRZYCHÓD */}
@@ -500,7 +500,7 @@ export function PodsumowanieTab({
           <p className="text-xs font-bold uppercase tracking-wider text-amber-brand mb-1">Przychód</p>
           <Row
             icon={<IconTrendingUp size={18} />}
-            label="Faktury brutto za miesiąc"
+            label="Sprzedaż brutto ujęta w rozliczeniu miesiąca"
             value={wynik.przychod}
             valueClass="text-green-400"
           />
@@ -555,7 +555,7 @@ export function PodsumowanieTab({
             <IconMoneybag size={26} />
           </span>
           <span className="text-sm font-bold text-white uppercase tracking-wide flex-1">
-            Wynik gotówkowy przed podatkami
+            Wynik transportu przed podatkami
           </span>
           <span
             className={cn(
@@ -586,11 +586,10 @@ export function PodsumowanieTab({
             )}
           >
             <p className="text-xs font-extrabold uppercase tracking-wide text-white">
-              Realnie zostaje po wszystkich kosztach i podatkach
+              Wynik transportu po kosztach i podatkach
             </p>
             <p className="mt-1 text-[10px] leading-relaxed text-dim">
-              Ze sprzedaży ujętej w rozliczeniu, po wypłatach obu kierowców, kosztach, podatkach i składkach.
-              To wynik rozliczenia, nie saldo rachunku.
+              Szacunek z faktur ujętych w rozliczeniu, po wypłatach obu kierowców, kosztach, podatkach i składkach. To nie jest saldo konta.
             </p>
             <p
               className={cn(
@@ -602,7 +601,7 @@ export function PodsumowanieTab({
             </p>
           </div>
           {period && <dl className="mt-3 border-y border-line py-2">
-            <dt className="text-xs text-dim">Wynik narastająco · {period.label}</dt>
+            <dt className="text-xs text-dim">Wynik transportu po kosztach i podatkach narastająco · {period.label}</dt>
             <dd className="font-bold tabular-nums">{formatZl(period.totals.finalCash)}</dd>
           </dl>}
           <div className="mt-3 space-y-1 text-sm">
@@ -639,7 +638,7 @@ export function PodsumowanieTab({
             {podatki.rafal.active && <div className="flex justify-between gap-3"><span>Rafał · zobowiązania ujęte w kosztach</span><span>{formatZl(podatki.rafal.charges)}</span></div>}
             {podatki.obciazeniaPracownika > 0 && (
               <div className="flex justify-between border-t border-line pt-1">
-                <span className="text-dim">Obciążenia pracownika (ujęte w kosztach)</span>
+                <span className="text-dim">Żenia · podatek i składki ujęte w kosztach</span>
                 <span className="tabular-nums text-red-300">{formatZl(podatki.obciazeniaPracownika)}</span>
               </div>
             )}
@@ -697,7 +696,7 @@ export function PodsumowanieTab({
           <div className="flex items-center gap-2 mb-2">
             <IconUsers size={18} className="text-amber-brand" />
             <h3 className="text-sm font-bold uppercase tracking-wider text-dim">
-              {POLSKIE_MIESIACE[miesiac]} 2026 — Wypłata kierowcy
+              Wypłata Żeni · {POLSKIE_MIESIACE[miesiac]} 2026
             </h3>
           </div>
           {/* Rozbicie: zarobek + premia − obciążenia = do wypłaty */}

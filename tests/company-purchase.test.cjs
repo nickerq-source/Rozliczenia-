@@ -35,3 +35,39 @@ test("legacy, assigned and company purchases add up without suppressing the orig
   assert.deepEqual([z.other,r.other,z.leasing,r.leasing],[123,123,2100,0]);
   assert.equal(z.total+r.total+companyPurchaseCosts(m,settings).total,total.kosztyOperacyjne);
 });
+
+test("leasing 40 000: źródło pieniędzy zmienia tylko saldo wspólników, nie VAT, dochód ani koszt firmy", () => {
+  const m = {...domyslneDaneMiesiaca(11), leasing:2300, faktury:[{id:"sale",kwota:100000,amountMode:"brutto",vatRate:0.23}],inneKoszty:[]};
+  const base = podatkiMiesiaca({miesiace:{11:m}},11);
+  const lease = {...row, koszt:40000, kategoria:"leasing", data:"2026-11-02", paidBy:"Firma",
+    includeInSplit:true, settleWithCompany:true, documentStatus:"faktura"};
+  const run = (paidBy, includeInSplit, hasInvoice=true) => {
+    const month = {...m, inneKoszty:[{...lease,paidBy,includeInSplit,hasInvoice}]};
+    const data = {miesiace:{11:month}};
+    const result = obliczWynikMiesiaca(11,month,settings,data.miesiace);
+    const saldo = podsumujSaldo(zbierzPozycjeMiesiaca(month,settings,11));
+    return { tax:podatkiMiesiaca(data,11), saldo, leasing:result.leasing };
+  };
+  const company = run("Firma",true);
+  const cents = n => Math.round(n*100);
+  assert.equal(company.leasing,42300);
+  assert.equal(cents(company.tax.vatNaliczony-base.vatNaliczony),747967);
+  assert.equal(cents(company.tax.kosztyPodatkowe-base.kosztyPodatkowe),3252033);
+  assert.equal(cents(base.dochod-company.tax.dochod),3252033);
+  assert.equal(cents(base.zyskPrzedPodatkami-company.tax.zyskPrzedPodatkami),4000000);
+  for (const [payer,split,net,shared] of [
+    ["Firma",true,0,0], ["Firma",false,0,0], [undefined,true,0,0],
+    ["Artur",true,20000,40000], ["Damian",true,-20000,40000], ["Damian",false,0,0]
+  ]) {
+    const entry = run(payer,split);
+    assert.deepEqual(entry.tax,company.tax);
+    assert.deepEqual([entry.saldo.net, entry.saldo.kosztyRazem, entry.saldo.udzialArtura, entry.saldo.udzialDamiana],
+      [net, shared, shared/2, shared/2]);
+    assert.equal(entry.saldo.firmaPaid,!payer || payer === "Firma" ? 40000 : 0);
+  }
+  const noDocument = run("Firma",true,false);
+  assert.equal(noDocument.leasing,42300);
+  assert.equal(noDocument.saldo.net,0);
+  assert.equal(noDocument.tax.vatNaliczony,base.vatNaliczony);
+  assert.equal(noDocument.tax.kosztyPodatkowe,base.kosztyPodatkowe);
+});

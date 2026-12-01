@@ -90,16 +90,16 @@ async function main() {
       return [key, Number(value)];
     }));
     const checks = [
-      ["Przychód brutto", "Faktury brutto za miesiąc", "Przychód brutto łącznie (faktury)", 24600],
+      ["Przychód brutto", "Sprzedaż brutto ujęta w rozliczeniu miesiąca", "Przychód brutto łącznie (faktury)", 24600],
       ["Wypłaty kierowców razem", "Wypłaty kierowców razem", "Wypłaty kierowców razem", 4700],
       ["Paliwo brutto", "Paliwo", "Paliwo", 123],
       ["Inne koszty brutto", "Inne koszty", "Inne koszty", 1353],
-      ["Leasing brutto", "Leasing", "Leasing", 246],
+      ["Leasing brutto", "Leasing", "Leasing razem (brutto)", 246],
       ["Razem koszty operacyjne", "Razem koszty operacyjne", "Razem koszty operacyjne", 8998.73],
-      ["Wynik gotówkowy przed podatkami", "Wynik gotówkowy przed podatkami", "Wynik gotówkowy przed podatkami w okresie", 15601.27],
+      ["Wynik gotówkowy przed podatkami", "Wynik transportu przed podatkami", "Wynik transportu przed podatkami", 15601.27],
       ["VAT do zapłaty", "Odłożyć na VAT", "VAT do zapłaty w okresie", 4301],
       ["Podatek dochodowy", "Odłożyć na podatek dochodowy", "Podatek dochodowy do zapłaty łącznie", 1351.49],
-      ["Realnie zostaje po wszystkich kosztach i podatkach", "Realnie zostaje po wszystkich kosztach i podatkach", "Realnie zostaje po wszystkich kosztach i podatkach", 8935.16],
+      ["Wynik transportu po kosztach i podatkach", "Wynik transportu po kosztach i podatkach", "Wynik transportu po kosztach i podatkach", 8935.16],
     ];
     for (const [, label,, expected] of checks) assert.equal(await readAmount(label), expected, "Podsumowanie: " + label);
     const downloaded = page.waitForEvent("download");
@@ -168,13 +168,13 @@ async function main() {
     await page.goto("http://audit.invalid/admin?miesiac=7");
     await page.getByRole("button", { name: "Menu główne", exact: true }).first().click();
     assert.equal(await readAmount("Odłożyć na podatek dochodowy"), 1200);
-    assert.equal(await readAmount("Realnie zostaje po wszystkich kosztach i podatkach"), -1200);
-    assert.equal(await readAmount("Wynik narastająco · Czerwiec – Lipiec 2026"), 7900);
+    assert.equal(await readAmount("Wynik transportu po kosztach i podatkach"), -1200);
+    assert.equal(await readAmount("Wynik transportu po kosztach i podatkach narastająco · Czerwiec – Lipiec 2026"), 7900);
     const adjustmentDownload = page.waitForEvent("download");
     await page.getByRole("button", { name: "CSV", exact: true }).click();
     const adjustment = readTotals(fs.readFileSync(await (await adjustmentDownload).path(), "utf8"));
     assert.equal(adjustment.get("Podatek dochodowy"), 1200);
-    assert.equal(adjustment.get("Realnie zostaje po wszystkich kosztach i podatkach"), -1200);
+    assert.equal(adjustment.get("Wynik transportu po kosztach i podatkach"), -1200);
     const prefix = "Narastająco (Czerwiec – Lipiec 2026): ";
     assert.equal(adjustment.get(prefix + "wynik po kosztach i podatkach"), 7900);
     await checkExcelAndPrint(adjustment);
@@ -182,7 +182,7 @@ async function main() {
     await tabs.getByRole("button", { name: "Raport", exact: true }).click();
     assert.equal(await readAmount("Podatek dochodowy do zapłaty łącznie"), adjustment.get(prefix + "podatek dochodowy"));
     assert.equal(await readAmount("RAZEM PODATKI I SKŁADKI ZA OKRES"), adjustment.get(prefix + "podatki i składki"));
-    assert.equal(await readAmount("Realnie zostaje po wszystkich kosztach i podatkach"), 7900);
+    assert.equal(await readAmount("Wynik transportu po kosztach i podatkach"), 7900);
     await tabs.getByRole("button", { name: "Podatki", exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     const amountIn = async id => Number((await page.getByTestId(id).innerText()).replace(/\s|zł/g, "").replace(",", "."));
@@ -193,7 +193,7 @@ async function main() {
     await page.getByRole("button", { name: "Zapisz przelew" }).click();
     await page.getByRole("status").filter({ hasText: "Przelew zapisany." }).waitFor();
     assert.equal(await amountIn("owner-remaining"), 849.73);
-    assert.equal(await amountIn("transport-final"), adjustment.get("Realnie zostaje po wszystkich kosztach i podatkach"));
+    assert.equal(await amountIn("transport-final"), adjustment.get("Wynik transportu po kosztach i podatkach"));
     await page.getByText("Historia przelewów (1)", { exact: true }).click();
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Cofnij wpis" }).click();
@@ -201,7 +201,7 @@ async function main() {
     assert.equal(await amountIn("owner-remaining"), 1200);
     assert.equal(await amountIn("transport-final"), -1200);
     await page.getByRole("button", { name: "Poprzedni widok", exact: true }).click();
-    assert.equal(await readAmount("Do zapłaty"), 4400);
+    assert.equal(await readAmount("Bez oznaczenia opłacenia"), 4400);
     assert.equal(await page.getByTestId("tax-liability-7").count(), 1);
     assert.equal(await page.getByTestId("tax-liability-12").count(), 0);
     await page.getByText("Prognoza do końca 2026 roku", { exact: true }).click();

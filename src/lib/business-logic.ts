@@ -215,8 +215,17 @@ export function obliczInneKoszty(inne: DaneMiesiaca["inneKoszty"], u?: Ustawieni
 }
 
 export function obliczKosztLeasingu(daneM: Pick<DaneMiesiaca, "inneKoszty" | "leasing">, u?: UstawieniaPodatkowe): number {
-  const wpisyLeasingu = (daneM.inneKoszty ?? []).filter(czyKosztLeasingu);
-  return sumMoney([obliczLeasingLegacy(daneM), ...wpisyLeasingu.map(t => rozbijWpis(t, u).brutto)]);
+  return sumMoney(pozycjeLeasingu(daneM, u).map(w => w.brutto));
+}
+
+export function pozycjeLeasingu(daneM: Pick<DaneMiesiaca, "inneKoszty" | "leasing">, u?: UstawieniaPodatkowe) {
+  const miesieczna = obliczLeasingLegacy(daneM);
+  return [
+    ...(miesieczna ? [{ id: "kwota-miesieczna", nazwa: "Kwota z pola miesięcznego", brutto: miesieczna }] : []),
+    ...(daneM.inneKoszty ?? []).filter(czyKosztLeasingu).map(w => ({
+      id: `wpis-${w.id}`, nazwa: w.nazwa?.trim() || "Leasing bez opisu", brutto: rozbijWpis(w, u).brutto,
+    })),
+  ];
 }
 
 export function obliczLeasingLegacy(daneM: Pick<DaneMiesiaca, "inneKoszty" | "leasing">): number {

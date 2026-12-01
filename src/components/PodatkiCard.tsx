@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { PodatkiMiesiaca } from "@/lib/tax";
 import { formatZl } from "@/lib/business-logic";
 import { companySettlementTotals } from "@/lib/company-settlement";
+import { sumMoney } from "@/lib/invoice-settlement";
 import { MiesiącId, WynikMiesiaca } from "@/lib/types";
 import { Card } from "./ui/Card";
 import { IconMoneybag } from "./ui/icons";
@@ -267,13 +268,13 @@ export function PodatkiCard({
   const kosztyOperacyjne = wynik.kosztyOperacyjne;
   const kosztPracownika = wynik.wynagrodzenieDoWyplaty + wynik.obciazeniaPracownika;
   const kosztyZakupowe = wynik.paliwo + wynik.inne + wynik.leasing;
-  const kosztyZakupowePodatkowe = Math.max(0, p.kosztyPodatkowe - p.wynagrodzeniePodatkowe - p.rafal.taxCost);
+  const kosztyZakupowePodatkowe = sumMoney([p.kosztyPodatkowe, -companyTotals.taxableEmploymentCosts]);
   const oficjalneAktywne = p.wynagrodzeniePodatkowe !== wynik.wynagrodzeniePracownika || p.obciazeniaPracownika > 0;
   const oficjalnyBrutto = Math.max(0, p.wynagrodzeniePodatkowe - p.obciazeniaPracownika);
   const nieoficjalne = Math.max(0, wynik.wynagrodzeniePracownika - oficjalnyBrutto);
   const wyjasnieniePodatku = wyjasnijPodatekMiesiaca(p, { taxForm, taxFreeAmount });
   const miesiacLabel = `${POLSKIE_MIESIACE[p.miesiac]} 2026`;
-  const aktualneDaneLabel = `Twoje dane — ${miesiacLabel}`;
+  const aktualneDaneLabel = `Dział transportu · ${miesiacLabel}`;
   const taxExamples: Partial<Record<TaxTermId, TaxExampleData>> = {
     vat_nalezny: {
       label: aktualneDaneLabel,
@@ -285,23 +286,23 @@ export function PodatkiCard({
     },
     vat_do_zaplaty: {
       label: aktualneDaneLabel,
-      text: `${formatZl(p.vatNalezny)} VAT należnego − ${formatZl(p.vatNaliczony)} VAT do odliczenia − ${formatZl(p.vatNadwyzkaZPoprzednich)} nadwyżki z poprzednich miesięcy = ${formatZl(vatDoZaplatyDodatni)} VAT do zapłaty.`,
+      text: `VAT ze sprzedaży: ${formatZl(p.vatNalezny)}. VAT do odliczenia: ${formatZl(p.vatNaliczony)}. Nadwyżka z poprzednich miesięcy: ${formatZl(p.vatNadwyzkaZPoprzednich)}. Po rozliczeniu: ${formatZl(vatDoZaplatyDodatni)} do zapłaty.`,
     },
     nadwyzka_vat: {
       label: aktualneDaneLabel,
-      text: `${formatZl(p.vatNaliczony)} VAT do odliczenia + ${formatZl(p.vatNadwyzkaZPoprzednich)} nadwyżki z poprzednich miesięcy − ${formatZl(p.vatNalezny)} VAT należnego = ${formatZl(nadwyzkaVat)} nadwyżki VAT do przeniesienia.`,
+      text: `Nadwyżka VAT do przeniesienia na kolejny miesiąc: ${formatZl(nadwyzkaVat)}. Nie jest to wpływ na konto.`,
     },
     koszty_pit: {
       label: aktualneDaneLabel,
-      text: `Paliwo brutto ${formatZl(wynik.paliwo)}, inne koszty brutto ${formatZl(wynik.inne)}, leasing brutto ${formatZl(wynik.leasing)}. Po rozliczeniu VAT podatkowa część zakupów wynosi ${formatZl(kosztyZakupowePodatkowe)}. Razem z kosztami Żeni ${formatZl(p.wynagrodzeniePodatkowe)} i Rafała ${formatZl(p.rafal.taxCost)} daje ${formatZl(p.kosztyPodatkowe)} kosztów uznanych do podatku dochodowego.`,
+      text: `Koszty uznane do podatku dochodowego: ${formatZl(p.kosztyPodatkowe)}, w tym koszt umowy Żeni: ${formatZl(p.wynagrodzeniePodatkowe)}, Rafała: ${formatZl(p.rafal.taxCost)}.`,
     },
     dochod_pit: {
       label: aktualneDaneLabel,
-      text: `${formatZl(p.przychodNetto)} przychodu netto − ${formatZl(p.kosztyPodatkowe)} kosztów podatkowych = ${formatZl(Math.max(0, p.dochod))} dochodu podatkowego.`,
+      text: `${formatZl(p.przychodNetto)} przychodu netto − ${formatZl(p.kosztyPodatkowe)} kosztów podatkowych = ${formatZl(p.dochod)} wyniku podatkowego za miesiąc.`,
     },
     koszty_ponad_przychod: {
       label: aktualneDaneLabel,
-      text: `${formatZl(p.kosztyPodatkowe)} kosztów podatkowych − ${formatZl(p.przychodNetto)} przychodu netto = ${formatZl(Math.max(0, -p.dochod))} straty podatkowej.`,
+      text: strata ? `Koszty przewyższają przychód netto o ${formatZl(-p.dochod)}. To strata tego miesiąca.` : "Za ten miesiąc nie ma straty podatkowej.",
     },
     wynik_ytd: {
       label: aktualneDaneLabel,
@@ -319,7 +320,7 @@ export function PodatkiCard({
       label: aktualneDaneLabel,
       text: p.pitTryb === "reczna_stawka"
         ? `${formatZl(Math.max(0, p.dochod))} dodatniego dochodu × ${p.pitStawkaMiesiecznaProcent}% = ${formatZl(p.pitMiesiac)} podatku dochodowego za ten miesiąc.`
-        : `${formatZl(p.pitYtd)} podatku narastająco − ${formatZl(p.pitZaplaconyPrzed)} zaliczek naliczonych wcześniej = ${formatZl(p.pitMiesiac)} do zapłaty za ten miesiąc.`,
+        : `Podatek narastająco: ${formatZl(p.pitYtd)}. Wcześniej naliczone zaliczki: ${formatZl(p.pitZaplaconyPrzed)}. Zaliczka za ten miesiąc: ${formatZl(p.pitMiesiac)}.`,
     },
     zdrowotna: {
       label: aktualneDaneLabel,
@@ -327,7 +328,7 @@ export function PodatkiCard({
     },
     lacznie: {
       label: aktualneDaneLabel,
-      text: `${formatZl(vatDoZaplatyDodatni)} VAT + ${formatZl(p.pitMiesiac)} podatku dochodowego + ${formatZl(p.zdrowotna)} rezerwy na zdrowotną właściciela + ${formatZl(p.obciazeniaPracownika + p.rafal.charges)} zobowiązań pracowników = ${formatZl(laczniePowinnoWyjsc)}.`,
+      text: `VAT: ${formatZl(vatDoZaplatyDodatni)}, dochodowy: ${formatZl(p.pitMiesiac)}, rezerwa na zdrowotną właściciela: ${formatZl(p.zdrowotna)}. Zobowiązania z umów: Żenia ${formatZl(p.obciazeniaPracownika)}, Rafał ${formatZl(p.rafal.charges)}. Razem naliczono: ${formatZl(laczniePowinnoWyjsc)}.`,
     },
     wynik_po_podatkach: {
       label: aktualneDaneLabel,
@@ -335,26 +336,26 @@ export function PodatkiCard({
     },
     wynik_na_czysto: {
       label: aktualneDaneLabel,
-      text: `${formatZl(sprzedazBrutto)} przychodu brutto − ${formatZl(wynik.wynagrodzenieDoWyplaty + p.rafal.payout)} wypłat kierowców − ${formatZl(wynik.paliwo)} paliwa − ${formatZl(wynik.inne)} innych kosztów − ${formatZl(wynik.leasing)} leasingu − ${formatZl(laczniePowinnoWyjsc)} podatków i składek = ${formatZl(p.cashflowPoPodatkach)} realnie zostaje.`,
+      text: `Sprzedaż brutto: ${formatZl(sprzedazBrutto)}. Wypłaty: Żenia ${formatZl(wynik.wynagrodzenieDoWyplaty)}, Rafał ${formatZl(p.rafal.payout)}. Paliwo, inne koszty i leasing: ${formatZl(companyTotals.purchaseCosts)}. Podatki i składki: ${formatZl(laczniePowinnoWyjsc)}. Wynik transportu po kosztach i podatkach: ${formatZl(p.cashflowPoPodatkach)}. Szacunek z faktur, nie saldo konta.`,
     },
   };
   const taxSummary: TaxExampleData = {
-    label: `Podsumowanie Twoich danych — ${miesiacLabel}`,
+    label: `Podsumowanie transportu · ${miesiacLabel}`,
     text: `Przychód netto ${formatZl(p.przychodNetto)}, koszty uznane podatkowo ${formatZl(p.kosztyPodatkowe)}, dochód podatkowy ${formatZl(p.dochod)}, VAT do zapłaty ${formatZl(vatDoZaplatyDodatni)}, podatek dochodowy za miesiąc ${formatZl(p.pitMiesiac)}, rezerwa na zdrowotną właściciela ${formatZl(p.zdrowotna)}.`,
   };
 
   return (
     <TaxExamplesProvider examples={taxExamples} summary={taxSummary}>
       <Card>
-      <div className="mb-1 flex items-center justify-between gap-2">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <IconMoneybag size={18} className="text-amber-brand" />
-          <h3 className="text-sm font-bold uppercase tracking-wider text-dim">Podsumowanie rozliczenia</h3>
+          <h3 className="text-sm font-bold uppercase tracking-wider text-dim">Podatki transportu · {miesiacLabel}</h3>
         </div>
         <JakCzytacPodatki />
       </div>
       <p className="mb-3 text-[11px] text-dim/60">
-        Wyliczenia są szacunkowe. Ostateczne rozliczenie potwierdza księgowa.
+        Szacunek za wybrany miesiąc, nie deklaracja podatkowa. Ostateczne rozliczenie potwierdza księgowa.
       </p>
 
       {onMonthlyIncomeTaxRateChange && (
@@ -462,15 +463,15 @@ export function PodatkiCard({
           <p className="mb-1 text-xs font-bold text-white">2. Policz dochód podatkowy</p>
           <Wiersz label="Przychód netto" value={p.przychodNetto} />
           <Wiersz
-            label="− Koszty obu kierowców uznane do podatku"
+            label="Koszty obu kierowców uznane do podatku"
             value={companyTotals.taxableEmploymentCosts}
           />
           <Wiersz
-            label="− Koszty zakupowe uznane do podatku"
+            label="Zakupy po korektach uznane do podatku"
             value={kosztyZakupowePodatkowe}
           />
           <Wiersz
-            label="= Razem koszty uznane do podatku dochodowego"
+            label="Razem koszty uznane do podatku dochodowego"
             value={p.kosztyPodatkowe}
             term="koszty_pit"
             bold
@@ -486,7 +487,7 @@ export function PodatkiCard({
               klasa="text-red-300"
               bold
               term="koszty_ponad_przychod"
-              note="podatek dochodowy za ten miesiąc wynosi 0 zł"
+              note="wynik tego miesiąca przed rozliczeniem wcześniejszych zaliczek"
             />
           ) : (
             <Wiersz label="Dochód podatkowy" value={p.dochod} bold term="dochod_pit" />
@@ -555,8 +556,9 @@ export function PodatkiCard({
             term="lacznie"
           />
           <Wiersz
-            label="= REALNIE ZOSTAJE PO WSZYSTKICH KOSZTACH I PODATKACH"
+            label="Wynik transportu po kosztach i podatkach"
             value={p.cashflowPoPodatkach}
+            note="Szacunek z faktur, nie saldo konta."
             klasa={p.cashflowPoPodatkach >= 0 ? "text-green-300" : "text-red-300"}
             bold
             term="wynik_na_czysto"
@@ -683,7 +685,7 @@ export function PodatkiCard({
 
           {/* Podatek dochodowy */}
           <p className="mb-1 mt-4 text-xs font-bold uppercase tracking-wider text-amber-brand">
-            Podatek dochodowy ({taxForm === "skala" ? "skala" : "liniowy 19%"})
+            Podatek dochodowy ({p.pitTryb === "reczna_stawka" ? "ręczna stawka miesiąca" : taxForm === "skala" ? "skala" : "liniowy"})
           </p>
           <Wiersz label="Przychód netto" value={p.przychodNetto} />
           <Wiersz label="Koszty obu kierowców uznane do dochodowego" value={companyTotals.taxableEmploymentCosts} note={`Żenia ${formatZl(p.wynagrodzeniePodatkowe)} + Rafał ${formatZl(p.rafal.taxCost)}`} />
@@ -731,10 +733,10 @@ export function PodatkiCard({
           />
           <div className="mt-2 rounded-xl border border-green-500/35 bg-green-soft px-3 py-1.5">
             <Wiersz
-              label="REALNIE ZOSTAJE PO WSZYSTKICH KOSZTACH I PODATKACH"
+              label="Wynik transportu po kosztach i podatkach"
               value={p.cashflowPoPodatkach}
               klasa={p.cashflowPoPodatkach >= 0 ? "text-green-300" : "text-red-300"}
-              note="po odjęciu wypłaty kierowcy, zakupów, VAT, podatku dochodowego i wszystkich składek"
+              note="Szacunek z faktur po wypłatach obu kierowców, nie saldo konta."
               bold
               term="wynik_na_czysto"
             />

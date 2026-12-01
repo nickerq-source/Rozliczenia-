@@ -66,6 +66,10 @@ export function PodatkiDoZaplatyTab({
         onClick={() => setLegacy(previous)} className={cn("min-h-10 rounded-md px-2 text-sm font-semibold", legacy === previous ? "bg-surface2 text-amber-brand" : "text-dim")}>
         {previous ? "Poprzedni widok" : "Rozliczenie transportu"}</button>)}
     </div>
+    {!legacy && <p className="px-1 text-sm text-dim">
+      Szacunek za miesiąc: <strong>{POLSKIE_MIESIACE[miesiac]} 2026</strong>. Kwotę do przekazania pomniejszają
+      przelewy odnotowane w rejestrze. Wpis nie zleca przelewu ani nie potwierdza zapłaty podatku.
+    </p>}
     {!!archived?.length && <details className="rounded-lg border border-line bg-surface p-3 text-sm">
       <summary className="cursor-pointer font-semibold">Poprzednie zamknięcia: {POLSKIE_MIESIACE[miesiac]}</summary>
       <ul className="mt-2 space-y-2">{archived.map((entry, index) => <li key={index} className="flex flex-wrap justify-between gap-2">
@@ -80,10 +84,10 @@ export function PodatkiDoZaplatyTab({
       <div className="mb-3 flex items-start gap-2">
         <IconMoneybag size={18} className="mt-0.5 text-amber-brand" />
         <div className="min-w-0 flex-1">
-          <CardTitle className="mb-1">Podatki i składki · {period.label}</CardTitle>
+          <CardTitle className="mb-1">Podatki i składki narastająco · {period.label}</CardTitle>
           <p className="text-[11px] text-dim">
-            Kwoty dla całej firmy: VAT, dochodowy i rezerwa na zdrowotną właściciela oraz
-            zobowiązania Żeni i Rafała. Nadwyżka VAT pomniejsza kolejne rozliczenia.
+            Naliczenia transportu za wybrany okres, bez późniejszych miesięcy z prognozy.
+            Status opłacenia miesiąca jest oznaczany ręcznie, niezależnie od przelewów do właściciela.
           </p>
         </div>
       </div>
@@ -91,15 +95,15 @@ export function PodatkiDoZaplatyTab({
       {/* Podsumowanie */}
       <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
         <div className="rounded-2xl border border-line bg-surface2 p-3">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-dim">Łącznie</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-dim">Naliczono za okres</p>
           <p className="mt-1 text-lg font-extrabold tabular-nums text-white">{formatZl(sumaWszystko)}</p>
         </div>
         <div className="rounded-2xl border border-green-500/35 bg-green-soft p-3">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-green-300">Opłacone</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-green-300">Oznaczone jako opłacone</p>
           <p className="mt-1 text-lg font-extrabold tabular-nums text-green-200">{formatZl(sumaOplacone)}</p>
         </div>
         <div className="rounded-2xl border border-amber-brand/40 bg-amber-brand/10 p-3">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-brand">Do zapłaty</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-brand">Bez oznaczenia opłacenia</p>
           <p className="mt-1 text-lg font-extrabold tabular-nums text-amber-brand">{formatZl(sumaDoZaplaty)}</p>
         </div>
       </div>
@@ -107,7 +111,7 @@ export function PodatkiDoZaplatyTab({
       {/* Lista miesięcy — miesiąc + kwota + status */}
       {wiersze.length === 0 ? (
         <p className="rounded-xl border border-line bg-surface2/60 px-3 py-6 text-center text-sm text-dim">
-          Brak podatków do zapłaty w dostępnych miesiącach.
+          W wybranym okresie nie ma naliczeń ani nadwyżki VAT do wykazania.
         </p>
       ) : (
         <div className="space-y-2">
@@ -116,6 +120,7 @@ export function PodatkiDoZaplatyTab({
               key={w.miesiac}
               data-testid={`tax-liability-${w.miesiac}`}
               aria-pressed={w.oplacono}
+              aria-label={`${POLSKIE_MIESIACE[w.miesiac]} 2026: ${formatZl(w.razem)}. Oznaczenie opłacenia miesiąca`}
               type="button"
               onClick={() => onToggle(w.miesiac, !w.oplacono)}
               className={cn(
@@ -158,7 +163,7 @@ export function PodatkiDoZaplatyTab({
                   {formatZl(w.razem)}
                 </span>
                 <span className={cn("text-[10px] font-bold uppercase tracking-wide", w.oplacono ? "text-green-300" : "text-dim")}>
-                  {w.oplacono ? "opłacone" : "do zapłaty"}
+                  {w.oplacono ? "oznaczono jako opłacone" : "brak oznaczenia"}
                 </span>
               </span>
             </button>

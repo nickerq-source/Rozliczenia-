@@ -123,7 +123,7 @@ export function Rozliczenie5050Panel({
         <div className="min-w-0 flex-1">
           <CardTitle className="mb-1">{tytul}</CardTitle>
           <p className="text-[11px] text-dim">
-            {podpisZakresu} · tylko koszty z włączonym 50/50 (Firma liczona osobno, bez długu).
+            {podpisZakresu} · między wspólnikami dzielone są tylko wydatki opłacone prywatnie z włączonym 50/50.
           </p>
         </div>
       </div>
@@ -157,7 +157,7 @@ export function Rozliczenie5050Panel({
             <span className="text-[11px] text-dim">Snapshot z dnia zamknięcia</span>
           </div>
           <div className="grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">
-            <Wiersz label="Koszty 50/50 razem" value={formatZl(snapshot.kosztyRazem)} />
+            <Wiersz label="Prywatne wydatki do podziału" value={formatZl(snapshot.arturPaid + snapshot.damianPaid)} />
             <Wiersz label="Zapłaciła Firma (osobno)" value={formatZl(snapshot.firmaPaid)} />
             <Wiersz label="Zapłacił Artur" value={formatZl(snapshot.arturPaid)} />
             <Wiersz label="Zapłacił Damian" value={formatZl(snapshot.damianPaid)} />
@@ -172,7 +172,7 @@ export function Rozliczenie5050Panel({
       ) : (
         <div className="rounded-2xl border border-amber-brand/35 bg-amber-brand/10 p-3">
           <div className="grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">
-            <Wiersz label="Koszty 50/50 razem" value={formatZl(saldo.kosztyRazem)} />
+            <Wiersz label="Prywatne wydatki do podziału" value={formatZl(saldo.kosztyRazem)} />
             <Wiersz label="Zapłaciła Firma (osobno)" value={formatZl(saldo.firmaPaid)} />
             <Wiersz label="Zapłacił Artur" value={formatZl(saldo.arturPaid)} />
             <Wiersz label="Zapłacił Damian" value={formatZl(saldo.damianPaid)} />

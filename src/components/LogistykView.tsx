@@ -184,13 +184,13 @@ function MiesiacCard({ m, biezacy }: { m: PublicLogisticsMonth; biezacy: Miesią
             <p className="text-[10px] text-dim">{a.plate || "Bez bonusu za auto"}</p>
             <div className="mt-2 space-y-0.5 text-[11px]">
               <div className="flex justify-between"><span className="text-dim">Zleceń</span><span className="tabular-nums text-ink">{a.liczbaZlecen}</span></div>
-              <div className="flex justify-between"><span className="text-dim">Netto zleceń</span><span className="tabular-nums text-ink">{formatZl(a.zleceniaNetto)}</span></div>
-              <div className="flex justify-between"><span className="text-dim">{procent(m.ustawienia.prowizjaZlecenProcent)}% ze zleceń</span><span className="tabular-nums text-ink">{formatZl(a.prowizja12)}</span></div>
-              <div className="flex justify-between"><span className="text-dim">Za auto</span><span className="tabular-nums text-green-300">{formatZl(a.bonus)}</span></div>
+              <div className="flex justify-between"><span className="text-dim">Wartość zleceń netto</span><span className="tabular-nums text-ink">{formatZl(a.zleceniaNetto)}</span></div>
+              <div className="flex justify-between"><span className="text-dim">Prowizja od zleceń ({procent(m.ustawienia.prowizjaZlecenProcent)}%)</span><span className="tabular-nums text-ink">{formatZl(a.prowizja12)}</span></div>
+              <div className="flex justify-between"><span className="text-dim">Stały dodatek za auto</span><span className="tabular-nums text-green-300">{formatZl(a.bonus)}</span></div>
               {a.prowizja5 !== undefined && a.prowizja5 > 0 && (
                 <div className="flex justify-between"><span className="text-dim">{procent(m.ustawienia.prowizjaNaCzystoProcent)}% z „na czysto”</span><span className="tabular-nums text-ink">{formatZl(a.prowizja5)}</span></div>
               )}
-              <div className="flex justify-between border-t border-line/60 pt-1 font-bold"><span className="text-white">Łącznie za auto</span><span className="tabular-nums text-amber-brand">{formatZl(a.lacznie)}</span></div>
+              <div className="flex justify-between border-t border-line/60 pt-1 font-bold"><span className="text-white">Razem dla logistyka z tego auta</span><span className="tabular-nums text-amber-brand">{formatZl(a.lacznie)}</span></div>
               {a.automatyczne && <p className="text-[10px] text-amber-brand">kierowca · zlecenia z faktur</p>}
             </div>
           </div>

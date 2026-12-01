@@ -290,7 +290,7 @@ export interface KosztVatInfo {
   vatZrodlo?: ZrodloKategorii; // domyślnie "rule"
   includeInSplit?: boolean; // czy koszt wchodzi do rozliczenia 50/50; domyślnie true
   splitNote?: string; // notatka do 50/50, np. "prywatne", "tylko Artur"
-  settleWithCompany?: boolean; // gdy paidBy=Firma: rozliczać po 50% wobec Firmy
+  settleWithCompany?: boolean; // Historyczne pole, ignorowane. Firma nigdy nie tworzy długu wspólników.
   leasingMonth?: string; // YYYY-MM dla rat leasingu
   opis?: string;
 }

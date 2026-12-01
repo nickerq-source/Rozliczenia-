@@ -63,7 +63,7 @@ export const TAX_GLOSSARY: Record<TaxTermId, TaxTerm> = {
   },
   koszty_ponad_przychod: {
     nazwa: "Koszty przewyższające przychód",
-    opis: "W tym miesiącu koszty podatkowe były większe od przychodu. To NIE jest dodatkowa kwota do zapłaty — podatek dochodowy za ten miesiąc wynosi 0 zł.",
+    opis: "Koszty podatkowe miesiąca są wyższe niż jego przychód netto. Różnica jest stratą podatkową, nie kwotą do zapłaty ani zwrotu. Podatek za miesiąc jest pokazany osobno.",
     wzor: "koszty uznane do podatku dochodowego − przychód netto",
     przyklad: "Przychód 0, koszty 4535,86 → strata 4535,86 zł, podatek dochodowy = 0.",
   },
@@ -93,9 +93,8 @@ export const TAX_GLOSSARY: Record<TaxTermId, TaxTerm> = {
   },
   lacznie: {
     nazwa: "Podatki i składki razem",
-    opis: "Suma VAT do zapłaty, podatku dochodowego firmy, rezerwy na zdrowotną właściciela oraz trzech zobowiązań za pracownika. To kwota do odłożenia, a nie kwota, która zostaje firmie.",
-    wzor: "VAT + podatek firmy + rezerwa zdrowotna właściciela + podatek pracownika + zdrowotna pracownika + pozostały ZUS pracownika",
-    przyklad: "Obciążenia pracownika: 107 + 120,30 + 165 = 392,30 zł. Ta suma jest doliczana do pozostałych zobowiązań miesiąca.",
+    opis: "Kwota do odłożenia przez transport na ten miesiąc, przed odjęciem przelewów do właściciela. Obejmuje też podatki i składki z umów kierowców ujętych w rozliczeniu.",
+    wzor: "VAT do zapłaty + podatek dochodowy transportu + rezerwa na zdrowotną właściciela + podatki i składki kierowców",
   },
   wynik_po_podatkach: {
     nazwa: "Po podatku dochodowym i rezerwie zdrowotnej — przed VAT",
@@ -104,9 +103,8 @@ export const TAX_GLOSSARY: Record<TaxTermId, TaxTerm> = {
     przyklad: "Wynik 1 680,85 − podatek dochodowy 0 − zdrowotna 432,54 = 1 248,31 zł przed zapłatą VAT.",
   },
   wynik_na_czysto: {
-    nazwa: "Realnie zostaje po wszystkich kosztach i podatkach",
-    opis: "Końcowa gotówka po odjęciu całej wypłaty kierowcy, paliwa, innych kosztów, leasingu oraz wszystkich podatków i składek. Każda pozycja jest odejmowana tylko raz.",
-    wzor: "przychód brutto − wypłata kierowcy − paliwo − inne koszty − leasing − podatki i składki razem",
-    przyklad: "Przychód brutto minus wszystkie koszty operacyjne, podatki i składki = realna gotówka, która zostaje.",
+    nazwa: "Wynik transportu po kosztach i podatkach",
+    opis: "Szacunek z wystawionych faktur, nie stan konta. Uwzględnia wypłaty kierowców, koszty transportu oraz podatki i składki. Sam przelew do właściciela nie pomniejsza wyniku po raz drugi.",
+    wzor: "faktury brutto − wypłaty kierowców − paliwo − inne koszty − leasing − podatki i składki razem",
   },
 };

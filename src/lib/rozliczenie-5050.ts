@@ -35,7 +35,6 @@ export interface Pozycja5050 {
   netto: number;
   vat: number;
   includeInSplit: boolean;
-  settleWithCompany?: boolean;
   splitNote?: string;
   status?: string;
   zamknietyMiesiac: boolean; // miesiąc zamknięty → pozycja rozliczona, poza saldem
@@ -46,7 +45,7 @@ export interface Saldo5050 {
   kosztyRazem: number; // brutto pozycji wchodzących do 50/50 (tylko otwarte miesiące)
   arturPaid: number;
   damianPaid: number;
-  firmaPaid: number; // pozycje 50/50 zapłacone przez firmę (osobno, bez długu)
+  firmaPaid: number; // wydatki firmy pokazywane informacyjnie, zawsze poza 50/50
   udzialArtura: number;
   udzialDamiana: number;
   net: number; // (arturPaid - damianPaid) / 2
@@ -57,6 +56,10 @@ export interface Saldo5050 {
 
 function normalizePayer(v: unknown): KosztPayer {
   return v === "Artur" || v === "Damian" || v === "Firma" ? v : "Firma";
+}
+
+export function isPrivateSplit(row: Pick<KosztVatInfo, "paidBy" | "includeInSplit">): boolean {
+  return (row.paidBy === "Artur" || row.paidBy === "Damian") && (row.includeInSplit ?? true);
 }
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
@@ -96,8 +99,7 @@ export function zbierzPozycjeMiesiaca(
       brutto: r.brutto,
       netto: r.netto,
       vat: r.vat,
-      includeInSplit: t.includeInSplit ?? true,
-      settleWithCompany: t.settleWithCompany,
+      includeInSplit: isPrivateSplit(t),
       splitNote: t.splitNote,
       status: t.status,
       zamknietyMiesiac,
@@ -118,8 +120,7 @@ export function zbierzPozycjeMiesiaca(
       brutto: r.brutto,
       netto: r.netto,
       vat: r.vat,
-      includeInSplit: k.includeInSplit ?? true,
-      settleWithCompany: k.settleWithCompany,
+      includeInSplit: isPrivateSplit(k),
       splitNote: k.splitNote,
       status: undefined,
       zamknietyMiesiac,
@@ -152,7 +153,7 @@ export function openClearings(month?: DaneMiesiaca) {
 }
 
 export function podsumujSaldo(pozycje: Pozycja5050[], clearings: readonly PartnerClearing[] = []): Saldo5050 {
-  const wszystkieSplit = pozycje.filter((p) => p.includeInSplit);
+  const wszystkieSplit = pozycje.filter(isPrivateSplit);
   const split = wszystkieSplit.filter((p) => !p.zamknietyMiesiac);
   const rozliczoneZamkniete = r2(
     wszystkieSplit.filter((p) => p.zamknietyMiesiac).reduce((s, p) => s + p.brutto, 0)
@@ -162,14 +163,13 @@ export function podsumujSaldo(pozycje: Pozycja5050[], clearings: readonly Partne
 
   const arturPaid = r2(suma("Artur"));
   const damianPaid = r2(suma("Damian"));
-  const firmaPaid = r2(suma("Firma"));
+  const firmaPaid = r2(pozycje.reduce((s, p) => s + (p.paidBy === "Firma" && !p.zamknietyMiesiac ? p.brutto : 0), 0));
   const prywatneRazem = arturPaid + damianPaid;
   // Keep each explicitly settled month's indivisible grosz in that month.
   // Unsettled months retain the historical pooled rounding.
   const confirmed = new Set(clearings.map(c => c.month));
   const grouped = new Map<number, number>();
   for (const p of split) {
-    if (p.paidBy === "Firma") continue;
     const group = confirmed.has(p.miesiac) ? p.miesiac : 0;
     grouped.set(group, (grouped.get(group) ?? 0) + Math.round(p.brutto * 100));
   }
@@ -215,7 +215,7 @@ export function allocateShares(rows: Pozycja5050[], clearings: readonly PartnerC
   const allocated = new Map<Pozycja5050, ReturnType<typeof splitPrivateCost>>();
   const carry = new Map<string, number>();
   for (const row of [...rows].sort((a, b) => a.data.localeCompare(b.data) || a.id.localeCompare(b.id))) {
-    if (!row.includeInSplit || row.paidBy === "Firma") continue;
+    if (!isPrivateSplit(row)) continue;
     const group = row.zamknietyMiesiac || confirmed.has(row.miesiac) ? String(row.miesiac) : "open";
     const previous = carry.get(group) ?? 0;
     const cents = Math.round(row.brutto * 100);
@@ -228,8 +228,8 @@ export function allocateShares(rows: Pozycja5050[], clearings: readonly PartnerC
 
 /** Co dana pozycja oznacza dla drugiej osoby (udział 50%). */
 export function udzialDrugiej(p: Pozycja5050, shares = splitPrivateCost(p.brutto)): { tekst: string; kwota: number } {
-  if (!p.includeInSplit) return { tekst: "poza 50/50", kwota: 0 };
   if (p.paidBy === "Firma") return { tekst: "Firma — bez prywatnego rozliczenia", kwota: 0 };
+  if (!isPrivateSplit(p)) return { tekst: "poza 50/50", kwota: 0 };
   if (p.zamknietyMiesiac) return { tekst: "Udział rozliczony", kwota: p.paidBy === "Artur" ? shares.damian : shares.artur };
   if (p.paidBy === "Artur") return { tekst: "Udział Damiana", kwota: shares.damian };
   return { tekst: "Udział Artura", kwota: shares.artur };

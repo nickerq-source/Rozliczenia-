@@ -15,9 +15,9 @@ function SummaryRow({ label, value, note, strong }: { label: string; value: numb
 
 export function CompanyTaxSummary({ tax, result }: { tax: PodatkiMiesiaca; result: WynikMiesiaca }) {
   const totals = companySettlementTotals(tax, result);
-  return <section aria-label={`Rozliczenie firmy: ${POLSKIE_MIESIACE[tax.miesiac]} 2026`} className="bg-surface px-4 py-4" data-testid="company-tax-summary">
-    <h2 className="text-lg font-bold">{POLSKIE_MIESIACE[tax.miesiac]} 2026 · cała firma</h2>
-    <p className="mt-1 text-xs text-dim">Yevhenii Pitianin + Rafał Gustab</p>
+  return <section aria-labelledby="company-tax-month" className="bg-surface px-4 py-4" data-testid="company-tax-summary">
+    <h2 id="company-tax-month" className="text-lg font-bold">Dział transportu · {POLSKIE_MIESIACE[tax.miesiac]} 2026</h2>
+    <p className="mt-1 text-xs text-dim">Szacunek z danych transportu za ten miesiąc. Obejmuje obu kierowców: Yevhenii Pitianin i Rafał Gustab.</p>
     <dl className="mt-3">
       <SummaryRow label="Przychód brutto" value={totals.revenueGross} />
       <SummaryRow label="− Wypłaty kierowców razem" value={totals.driverPayouts} note={`Żenia ${formatZl(result.wynagrodzenieDoWyplaty)} + Rafał ${formatZl(tax.rafal.payout)}`} />
@@ -26,9 +26,9 @@ export function CompanyTaxSummary({ tax, result }: { tax: PodatkiMiesiaca; resul
       <SummaryRow label="− Leasing razem" value={result.leasing} />
       <SummaryRow label="− Podatki i składki razem" value={totals.taxLiabilities} note="VAT, dochodowy, rezerwa na zdrowotną właściciela i zobowiązania obu kierowców" />
       <div className={`mt-3 border-l-4 px-3 py-2 ${totals.finalCash >= 0 ? "border-green-400 text-green-300" : "border-red-400 text-red-300"}`}>
-        <dt className="text-xs font-bold uppercase">Zostaje po wszystkich kosztach i podatkach</dt>
+        <dt className="text-xs font-bold uppercase">Wynik transportu po kosztach i podatkach</dt>
         <dd className="mt-2 text-2xl font-bold tabular-nums break-words">{formatZl(totals.finalCash)}</dd>
-        <dd className="mt-1 text-xs text-dim">Wynagrodzenie logistyka nie jest odejmowane automatycznie. Jeśli wpisano je w kosztach firmy, jest już w tym wyniku.</dd>
+        <dd className="mt-1 text-xs text-dim">Szacunek z faktur, nie saldo konta. Wynagrodzenie logistyka pomniejsza wynik tylko wtedy, gdy wpisano je w kosztach firmy.</dd>
       </div>
     </dl>
     <details className="mt-4 border-t border-line">

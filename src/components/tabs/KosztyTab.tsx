@@ -1,6 +1,6 @@
 "use client";
 
-import { allocateShares, podsumujSaldo, splitPrivateCost, tekstRozliczeniaMiesiaca, zbierzPozycjeMiesiaca } from "@/lib/rozliczenie-5050";
+import { allocateShares, isPrivateSplit, podsumujSaldo, splitPrivateCost, tekstRozliczeniaMiesiaca, zbierzPozycjeMiesiaca } from "@/lib/rozliczenie-5050";
 
 // Zakładka Koszty — sekcje: Dni kierowcy, Tankowanie, Inne koszty, Leasing
 
@@ -39,6 +39,7 @@ import {
   STAWKA_URLOPU,
   obliczWynikMiesiaca,
   czyKosztLeasingu,
+  obliczLeasingLegacy,
   czyTankowanieWliczane,
   formatZl,
   formatZlCaly,
@@ -191,14 +192,7 @@ function formatDataISO(iso?: string): string {
   return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 }
 
-function kosztWchodziDo5050(wpis: KosztVatInfo): boolean {
-  return wpis.includeInSplit ?? true;
-}
-
-function kosztRozliczanyZFirma(wpis: KosztVatInfo): boolean {
-  if (normalizePayer(wpis.paidBy) !== "Firma") return false;
-  return wpis.settleWithCompany ?? wpis.kategoria === "leasing";
-}
+const COMPANY_PAYMENT_NOTE = "Zapłacono z pieniędzy firmy. Artur i Damian nic sobie nie oddają za ten wydatek.";
 
 
 function KosztySectionSwitch({
@@ -354,16 +348,19 @@ function VatSelect({
 
 // Przełącznik „Wlicz do 50/50" + opcjonalna notatka (np. „prywatne").
 function Split5050Control({
+  paidBy,
   value,
   note,
   onToggle,
   onNote,
 }: {
+  paidBy?: KosztPayer;
   value: boolean;
   note?: string;
   onToggle: () => void;
   onNote: (v: string) => void;
 }) {
+  if (normalizePayer(paidBy) === "Firma") return <p className="text-xs text-dim">{COMPANY_PAYMENT_NOTE}{note && <span className="block">{note}</span>}</p>;
   return (
     <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center">
       <button
@@ -1784,7 +1781,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
   function addLeasing(replaceLegacy = false) {
     const leasingMonth = `2026-${String(miesiac).padStart(2, "0")}`;
     const istnieje = dane.inneKoszty.some((k) => k.kategoria === "leasing" && k.leasingMonth === leasingMonth);
-    if (istnieje && !window.confirm("Rata leasingu za ten miesiąc już istnieje. Dodać kolejną?")) {
+    if (istnieje && !window.confirm("Jest już koszt leasingu za ten okres. Dodać osobną pozycję?")) {
       return;
     }
 
@@ -1809,12 +1806,11 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
           hasInvoice: true,
           documentStatus: "faktura",
           includeInSplit: true,
-          settleWithCompany: true,
           leasingMonth,
         },
       ],
     }));
-    showToast("Dodano ratę leasingu");
+    showToast("Dodano pozycję leasingu");
   }
 
   const wynikKosztow = useMemo(
@@ -1857,14 +1853,12 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
   const platnicyKosztow = useMemo(() => {
     const sums: Record<KosztPayer, number> = { Artur: 0, Damian: 0, Firma: 0 };
     const count: Record<KosztPayer, number> = { Artur: 0, Damian: 0, Firma: 0 };
-    let firmaDoRozliczenia = 0;
-    const rows = zbierzPozycjeMiesiaca(dane, ustawienia, miesiac).filter(x => x.includeInSplit);
+    const rows = zbierzPozycjeMiesiaca(dane, ustawienia, miesiac);
     const sharesByRow = allocateShares(rows);
     const leaseShares = new Map<string, ReturnType<typeof splitPrivateCost>>();
     for (const row of rows) {
       sums[row.paidBy] += row.brutto;
       count[row.paidBy] += 1;
-      if (kosztRozliczanyZFirma(row)) firmaDoRozliczenia += row.brutto;
       const share = sharesByRow.get(row);
       if (share && row.zrodlo === "leasing") leaseShares.set(row.id, share);
     }
@@ -1874,8 +1868,6 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
       count,
       leaseShares,
       rozliczenie: tekstRozliczeniaMiesiaca(dane.zamkniety, podsumujSaldo(rows, dane.zamkniety?.locked ? [] : dane.partnerClearings), formatZl),
-      firmaDoRozliczenia,
-      firmaUdzialy: splitPrivateCost(firmaDoRozliczenia),
     };
   }, [dane, ustawienia, miesiac]);
   const obciazeniaPracownika = wynikKosztow;
@@ -1884,7 +1876,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
     wynagrodzenieDoWyplaty + obciazeniaPracownika.obciazeniaPracownika;
   const sumaKosztow = wynikKosztow.kosztyOperacyjne;
   const kosztyPracownikaRows = [
-    { label: "Wypłata kierowcy po potrąceniach", value: wynagrodzenieDoWyplaty, icon: <IconUsers size={16} /> },
+    { label: potraceniaKierowcy > 0 ? "Wypłata Żeni po potrąceniach" : "Wypłata Żeni", value: wynagrodzenieDoWyplaty, icon: <IconUsers size={16} /> },
     { label: "Podatek dochodowy pracownika", value: obciazeniaPracownika.podatekDochodowyPracownika, icon: <IconUsers size={16} /> },
     { label: "Składka zdrowotna pracownika", value: obciazeniaPracownika.skladkaZdrowotnaPracownika, icon: <IconUsers size={16} /> },
     { label: "Pozostałe składki ZUS pracownika", value: obciazeniaPracownika.pozostaleSkladkiZusPracownika, icon: <IconUsers size={16} /> },
@@ -2039,11 +2031,6 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
           <p className="mt-3 rounded-xl border border-amber-brand/30 bg-amber-brand/10 px-3 py-2 text-xs font-bold text-amber-brand">
             {platnicyKosztow.rozliczenie}
           </p>
-          {platnicyKosztow.firmaDoRozliczenia > 0 && (
-            <p className="mt-2 rounded-xl border border-green-500/25 bg-green-soft px-3 py-2 text-xs font-bold text-green-200">
-              Wobec Firmy: Artur {formatZl(platnicyKosztow.firmaUdzialy.artur)} · Damian {formatZl(platnicyKosztow.firmaUdzialy.damian)}.
-            </p>
-          )}
         </div>
 
         <div className="mt-4 rounded-2xl border border-green-500/25 bg-green-soft/60 p-3">
@@ -2196,6 +2183,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                 <div className="mt-2">
                   <p className="mb-0.5 text-[10px] font-bold uppercase tracking-wider text-dim">Rozliczenie 50/50</p>
                   <Split5050Control
+                    paidBy={t.paidBy}
                     value={t.includeInSplit ?? true}
                     note={t.splitNote}
                     onToggle={() => zmienSplit("tankowanie", t.id, "paliwo", !(t.includeInSplit ?? true))}
@@ -2633,6 +2621,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                 domyslnaKategoria="paliwo_adblue"
               />
               <Split5050Control
+                paidBy={t.paidBy}
                 value={t.includeInSplit ?? true}
                 note={t.splitNote}
                 onToggle={() => zmienSplit("tankowanie", t.id, "paliwo", !(t.includeInSplit ?? true))}
@@ -2782,6 +2771,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                 />
                 <VatMiniInfo wpis={k} ustawienia={ustawienia} />
                 <Split5050Control
+                  paidBy={k.paidBy}
                   value={k.includeInSplit ?? true}
                   note={k.splitNote}
                   onToggle={() => zmienSplit("inne", k.id, k.nazwa || "inny", !(k.includeInSplit ?? true))}
@@ -2843,20 +2833,18 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
           </span>
           <div className="min-w-0 flex-1">
             <CardTitle className="mb-1">Leasing</CardTitle>
-            <p className="text-xs text-dim">
-              Raty leasingowe jako osobne koszty: płatnik, dokument, VAT i rozliczenie 50/50.
-            </p>
+            <p className="text-xs text-dim">Raty, wpłata początkowa i inne opłaty leasingowe. Tylko wpłata z prywatnych pieniędzy wspólnika może wejść do rozliczenia 50/50.</p>
           </div>
           <span className="shrink-0 rounded-full border border-amber-brand/35 bg-amber-brand/10 px-2.5 py-1 text-xs font-bold text-amber-brand">
             {formatZl(leasing)}
           </span>
         </div>
 
-        {parseNum(dane.leasing) > 0 && !leasingEntries.some(k => purchaseOwner(k, vehicles) === "zenia") && (
+        {obliczLeasingLegacy(dane) > 0 && (
           <div className="mb-3 rounded-2xl border border-amber-brand/35 bg-amber-brand/10 p-3">
-            <p className="text-xs font-bold text-amber-brand">Stara rata leasingu</p>
+            <p className="text-xs font-bold text-amber-brand">Kwota z pola miesięcznego</p>
             <p className="mt-1 text-xs text-dim">
-              W danych jest jeszcze stara kwota miesięczna. Możesz ją przepisać jako normalną ratę leasingu z płatnikiem i dokumentem.
+              Kwota sprzed rozpisania leasingu na osobne wpisy. Nie potwierdza płatności.
             </p>
             <div className="mt-2 grid grid-cols-[1fr_auto] gap-2">
               <NumInput
@@ -2870,13 +2858,13 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                 onClick={() => addLeasing(true)}
                 className="rounded-xl bg-amber-brand px-3 py-2 text-sm font-extrabold text-amber-ink"
               >
-                Przepisz
+                Zamień na wpis
               </button>}
             </div>
           </div>
         )}
 
-        {parseNum(dane.leasing) > 0 && leasingEntries.some(k => purchaseOwner(k, vehicles) === "zenia") && (
+        {parseNum(dane.leasing) > 0 && obliczLeasingLegacy(dane) === 0 && (
           <p className="mb-3 rounded-xl border border-line bg-surface2/70 px-3 py-2 text-[11px] text-dim">
             Stara kwota leasingu {formatZl(dane.leasing)} jest zostawiona w danych historycznych, ale nie jest doliczana, bo masz już raty leasingowe jako wpisy kosztów.
           </p>
@@ -2885,26 +2873,21 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
         <div className="space-y-2">
           {leasingEntries.map((k) => {
             const payer = normalizePayer(k.paidBy);
-            const splitOn = kosztWchodziDo5050(k);
-            const companyOn = kosztRozliczanyZFirma(k);
+            const splitOn = isPrivateSplit(k);
             const shares = platnicyKosztow.leaseShares.get(k.id) ?? splitPrivateCost(rozbijWpis(k, ustawienia).brutto);
             const duplicate = leasingEntries.some(
               (x) => x.id !== k.id && x.leasingMonth && x.leasingMonth === k.leasingMonth
             );
             const efekt =
-              !splitOn
+              payer === "Firma" ? COMPANY_PAYMENT_NOTE : !splitOn
                 ? "Nie wchodzi do rozliczenia 50/50."
-                : payer !== "Firma"
-                ? `${dane.zamkniety?.locked ? "Rozliczony udział" : "Udział"} ${payer === "Artur" ? "Damiana" : "Artura"}: ${formatZl(payer === "Artur" ? shares.damian : shares.artur)}.`
-                : companyOn
-                ? `Wobec Firmy: Artur ${formatZl(shares.artur)}, Damian ${formatZl(shares.damian)}.`
-                : "Tylko koszt firmowy — bez długu wobec Firmy.";
+                : `${dane.zamkniety?.locked ? "Rozliczony udział" : "Udział"} ${payer === "Artur" ? "Damiana" : "Artura"}: ${formatZl(payer === "Artur" ? shares.damian : shares.artur)}.`;
 
             return (
-              <div key={k.id} className="rounded-2xl border border-line/70 bg-surface2/40 p-3 space-y-2">
+              <div key={k.id} role="group" aria-label="Pozycja leasingu" className="rounded-2xl border border-line/70 bg-surface2/40 p-3 space-y-2">
                 <div className="grid grid-cols-2 gap-2">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-dim">
-                    Miesiąc raty
+                    Okres na dokumencie
                     <input
                       type="month"
                       value={k.leasingMonth ?? `2026-${String(miesiac).padStart(2, "0")}`}
@@ -2923,7 +2906,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
 
                 {duplicate && (
                   <p className="rounded-xl border border-amber-brand/35 bg-amber-brand/10 px-3 py-2 text-xs font-bold text-amber-brand">
-                    Uwaga: jest już inna rata leasingu dla tego miesiąca.
+                    Jest też inna pozycja leasingu za ten okres. Rata i wpłata początkowa mogą mieć ten sam okres.
                   </p>
                 )}
 
@@ -2944,12 +2927,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                   />
                   <PayerSelect
                     value={k.paidBy}
-                    onChange={(paidBy) =>
-                      updateInny(k.id, {
-                        paidBy,
-                        settleWithCompany: paidBy === "Firma" ? k.settleWithCompany ?? true : false,
-                      })
-                    }
+                    onChange={paidBy => zmienPlatnika("inne", k.id, k.nazwa || "leasing", k.paidBy, paidBy)}
                     compact
                   />
                   <div className="flex justify-end gap-1">
@@ -2977,10 +2955,11 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                   className="w-full rounded-[10px] border border-line bg-input px-3 py-2 text-sm text-ink placeholder:text-dim/50"
                 />
 
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {payer !== "Firma" && (
                   <button
                     type="button"
-                    onClick={() => updateInny(k.id, { includeInSplit: !splitOn })}
+                    aria-pressed={splitOn}
+                    onClick={() => zmienSplit("inne", k.id, k.nazwa || "leasing", !splitOn)}
                     className={cn(
                       "rounded-xl border px-3 py-2 text-left text-xs font-bold transition-all",
                       splitOn
@@ -2990,24 +2969,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                   >
                     {splitOn ? "✓ Wchodzi do rozliczenia 50/50" : "Nie wchodzi do 50/50"}
                   </button>
-                  <button
-                    type="button"
-                    disabled={payer !== "Firma"}
-                    onClick={() => updateInny(k.id, { settleWithCompany: !companyOn })}
-                    className={cn(
-                      "rounded-xl border px-3 py-2 text-left text-xs font-bold transition-all disabled:opacity-45",
-                      companyOn
-                        ? "border-amber-brand/35 bg-amber-brand/10 text-amber-brand"
-                        : "border-line bg-input text-dim"
-                    )}
-                  >
-                    {payer === "Firma"
-                      ? companyOn
-                        ? "✓ Rozlicz wobec Firmy"
-                        : "Tylko koszt firmowy"
-                      : "Dostępne tylko dla płatnika Firma"}
-                  </button>
-                </div>
+                )}
 
                 <p className="rounded-xl border border-line/70 bg-input/70 px-3 py-2 text-xs font-bold text-ink">
                   Efekt: {efekt}
@@ -3064,7 +3026,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
           onClick={() => addLeasing()}
           className="mt-3 w-full min-h-[44px] rounded-xl border border-dashed border-amber-brand/50 py-2.5 text-sm font-bold text-amber-brand transition-all duration-150 hover:bg-amber-brand/10"
         >
-          + Dodaj ratę leasingu
+          + Dodaj koszt leasingu
         </button>}
       </Card>}
 
