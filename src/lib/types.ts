@@ -537,6 +537,7 @@ export interface OwnerTransfer {
   id: string;
   cents: number;
   date: string;
+  source?: "alior_nest_checkbox";
   recorded: { at: string; by: string };
   reversed?: { at: string; by: string };
 }

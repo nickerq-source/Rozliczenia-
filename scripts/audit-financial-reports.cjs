@@ -35,7 +35,7 @@ async function main() {
         const body = route.request().postDataJSON();
         if (body.revision !== revision) return route.fulfill({ status: 409, json: { error: "Konflikt wersji." } });
         revision = new Date(Date.parse(revision) + 1000).toISOString();
-        Object.assign(data, applyOwnerTransfer(data, body.command, "Admin test", revision, "audit-transfer"));
+        Object.assign(data, applyOwnerTransfer(data, body.command, "Admin test", revision, "audit-" + revision));
         return route.fulfill({ json: { data, updated_at: revision } });
       }
       if (url.origin !== "http://audit.invalid" || route.request().method() !== "GET") return route.abort();
@@ -194,7 +194,19 @@ async function main() {
     await page.getByRole("status").filter({ hasText: "Przelew zapisany." }).waitFor();
     assert.equal(await amountIn("owner-remaining"), 849.73);
     assert.equal(await amountIn("transport-final"), adjustment.get("Wynik transportu po kosztach i podatkach"));
-    await page.getByText("Historia przelewów (1)", { exact: true }).click();
+    await page.clock.setFixedTime(new Date("2026-11-18T12:00:00Z"));
+    const tick = page.getByRole("checkbox", { name: "Przelano z Alior Banku na Nest Bank" });
+    await tick.click();
+    await page.getByRole("status").filter({ hasText: "Odnotowano przelew Alior → Nest." }).waitFor();
+    assert.equal(await amountIn("owner-remaining"), 0);
+    await page.reload();
+    assert.ok(await tick.isChecked());
+    assert.equal(await amountIn("transport-final"), -1200);
+    page.once("dialog", dialog => dialog.accept());
+    await tick.click();
+    await page.getByRole("status").filter({ hasText: "Cofnięto oznaczenie przelewu." }).waitFor();
+    assert.equal(await amountIn("owner-remaining"), 849.73);
+    await page.getByText("Historia przelewów (2)", { exact: true }).click();
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Cofnij wpis" }).click();
     await page.getByRole("status").filter({ hasText: "Cofnięto wpis przelewu." }).waitFor();

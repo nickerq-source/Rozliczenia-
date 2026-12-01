@@ -1,8 +1,10 @@
 import { MIESIACE_ZAKRESU } from "./dates";
+import { companyTaxLiabilities } from "./company-settlement";
+import { podatkiMiesiaca } from "./tax";
 import type { MiesiącId, OwnerTransfer, WorkspaceData } from "./types";
 
 export type OwnerTransferCommand =
-  | { kind: "ownerTransfer"; month: MiesiącId; cents: number; date: string }
+  | { kind: "ownerTransfer"; month: MiesiącId; cents: number; date: string; source?: "alior_nest_checkbox" }
   | { kind: "reverseOwnerTransfer"; month: MiesiącId; id: string };
 
 export function transferDate(date = new Date()): string {
@@ -45,7 +47,15 @@ export function applyOwnerTransfer(data: WorkspaceData, command: OwnerTransferCo
       || day.toISOString().slice(0, 10) !== command.date || command.date > transferDate(new Date(at))) {
       throw new OwnerTransferError("Podaj poprawną datę wykonanego przelewu, nie późniejszą niż dziś.");
     }
-    next = [...entries, { id, cents: command.cents, date: command.date, recorded: { by, at } }];
+    const quick = command.source === "alior_nest_checkbox";
+    if (quick) {
+      const due = companyTaxLiabilities(podatkiMiesiaca(data, command.month));
+      if (command.cents !== Math.round(transferBalance(due, entries).remaining * 100)) {
+        throw new OwnerTransferError("Kwota do przelania uległa zmianie. Sprawdź bieżące saldo i historię przelewów.");
+      }
+    }
+    next = [...entries, { id, cents: command.cents, date: command.date, recorded: { by, at },
+      ...(quick ? { source: "alior_nest_checkbox" as const } : {}) }];
   } else if (command.kind === "reverseOwnerTransfer") {
     if (!entries.some(entry => entry.id === command.id && !entry.reversed)) throw new OwnerTransferError("Nie znaleziono aktywnego wpisu przelewu za ten miesiąc.");
     next = entries.map(entry => entry.id === command.id ? { ...entry, reversed: { by, at } } : entry);

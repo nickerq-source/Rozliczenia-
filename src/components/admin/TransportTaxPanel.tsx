@@ -27,6 +27,9 @@ export function TransportTaxPanel({ tax, result, entries = [], busy, save, legac
   const m = tax.miesiac;
   const t = companySettlementTotals(tax, result);
   const b = transferBalance(t.taxLiabilities, entries);
+  const settled = b.remaining === 0 && b.paid > 0;
+  const last = entries.slice().reverse().find(entry => !entry.reversed);
+  const undo = settled && last?.source === "alior_nest_checkbox" && last.cents > Math.round(b.excess * 100) ? last : undefined;
   const costs = sumMoney([t.driverPayouts, t.purchaseCosts]);
 
   return <section aria-label="Rozliczenie działu transportu" className="overflow-hidden rounded-lg border border-line bg-surface">
@@ -43,6 +46,25 @@ export function TransportTaxPanel({ tax, result, entries = [], busy, save, legac
         <Row label="Już przekazano właścicielowi" amount={b.paid} />
         {b.excess > 0 && <Row label="Przekazano ponad naliczenie" amount={b.excess} strong />}
       </dl>
+      <label className="mt-3 flex min-h-11 items-center gap-3 rounded-md border border-line bg-surface px-3 py-2 text-sm font-bold">
+        <input type="checkbox" className="size-5 shrink-0 accent-amber-brand" checked={settled}
+          disabled={busy || form || (b.remaining === 0 && !undo)}
+          onChange={async () => {
+            if (undo) {
+              if (!window.confirm(`Cofnąć wpis Alior → Nest na ${formatZl(undo.cents / 100)}? Pozostałe wpisy zostaną bez zmian. Nie cofa to przelewu w banku.`)) return;
+              const ok = await save({ kind: "reverseOwnerTransfer", month: m, id: undo.id });
+              setMessage(ok ? "Cofnięto oznaczenie przelewu." : "Nie potwierdzono cofnięcia. Sprawdź historię przelewów.");
+            } else if (b.remaining > 0) {
+              const ok = await save({ kind: "ownerTransfer", month: m, cents: Math.round(b.remaining * 100),
+                date: transferDate(), source: "alior_nest_checkbox" });
+              setMessage(ok ? "Odnotowano przelew Alior → Nest." : "Nie potwierdzono zapisu. Sprawdź historię przelewów.");
+            }
+          }} />
+        {settled && !undo ? "Cała kwota pokryta wpisami w historii" : "Przelano z Alior Banku na Nest Bank"}
+      </label>
+      <p className="mt-1 text-xs text-dim">{b.remaining > 0
+        ? `Zaznacz po wysłaniu ${formatZl(b.remaining)}. Wpis otrzyma dzisiejszą datę.`
+        : settled ? "Wpisy za ten miesiąc znajdziesz w historii przelewów." : "Za ten miesiąc nie ma kwoty do przekazania."}</p>
       {legacyPaid && <p className="mt-2 text-xs text-dim">W poprzednim widoku oznaczono podatki jako opłacone. Ten status nie jest potwierdzeniem przelewu właścicielowi.</p>}
       {!form ? <button type="button" disabled={busy} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-md border border-amber-brand/50 px-3 text-sm font-bold text-amber-brand disabled:opacity-50"
         onClick={() => { setAmount(b.remaining > 0 ? b.remaining.toFixed(2).replace(".", ",") : ""); setDate(transferDate()); setMessage(""); setForm(true); }}>
@@ -93,7 +115,7 @@ export function TransportTaxPanel({ tax, result, entries = [], busy, save, legac
       {entries.length > 0 && <details className="border-t border-line"><summary className="cursor-pointer py-3 text-sm font-semibold">Historia przelewów ({entries.length})</summary>
         <ul>{entries.slice().reverse().map(entry => <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line py-2 text-sm">
           <div><strong>{formatZl(entry.cents / 100)}</strong> · {formatDDMMYYYY(parseISODate(entry.date))}
-            <p className="text-xs text-dim">{entry.reversed ? `Cofnięty wpis · ${entry.reversed.by}` : entry.recorded.by}</p></div>
+            <p className="text-xs text-dim">{entry.source === "alior_nest_checkbox" && "Alior → Nest · "}{entry.reversed ? `Cofnięty wpis · ${entry.reversed.by}` : entry.recorded.by}</p></div>
           {!entry.reversed && <button type="button" disabled={busy} className="min-h-10 px-2 text-xs underline" onClick={async () => {
             if (!window.confirm(`Cofnąć wpis przelewu ${formatZl(entry.cents / 100)}? Nie cofa to operacji w banku.`)) return;
             const ok = await save({ kind: "reverseOwnerTransfer", month: m, id: entry.id });
