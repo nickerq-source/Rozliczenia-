@@ -13,7 +13,7 @@ import {
   WpisInnegoKosztu,
   WpisTankowania,
 } from "./types";
-import { czyTankowanieWliczane, obliczLeasingLegacy, obliczWynagrodzenie, parseNum } from "./business-logic";
+import { czyTankowanieWliczane, obliczLeasingLegacy, hasOperatingActivity, obliczWynagrodzenie, parseNum } from "./business-logic";
 import { MIESIACE_ZAKRESU } from "./dates";
 import {
   obliczObciazeniaPracownika,
@@ -233,10 +233,7 @@ function podstawyMiesiaca(m: MiesiącId, dane: DaneMiesiaca, u: UstawieniaPodatk
   // Miesiąc nieaktywny (brak sprzedaży, kosztów i pracy) nie wnosi nic do
   // podatków — w szczególności domyślny leasing pustych miesięcy nie jest
   // poniesionym kosztem i nie może zawyżać straty YTD.
-  const aktywnyPozaUmowaRafala =
-    przychodBrutto > 0
-    || kosztyBrutto > 0
-    || wynagrodzenie > 0;
+  const aktywnyPozaUmowaRafala = hasOperatingActivity(przychodBrutto, round2(kosztyBrutto), wynagrodzenie);
   const aktywny = aktywnyPozaUmowaRafala || rafal.total > 0;
   // Reversals can change tax without starting payroll, minimum health or legacy leasing.
   const maKorekte = [sprzedazNetto, vatNalezny, kosztyPitFaktury, vatNaliczony, przychodBrutto, kosztyBrutto]

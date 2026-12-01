@@ -1,7 +1,7 @@
 import type { MiesiącId, PDFImportData, WorkspaceData, ZlecenieLog } from "./types";
 import { FLEET_DRIVERS, fleetDriverKey } from "./driver-identity";
-import { domyslneDaneMiesiaca, obliczWynikMiesiaca } from "./business-logic";
-import { driverMonth, driverOperatingCosts } from "./driver-costs";
+import { domyslneDaneMiesiaca, obliczLeasingLegacy, obliczWynikMiesiaca } from "./business-logic";
+import { costDriver, driverOperatingCosts, purchaseOwner } from "./driver-costs";
 import { getUstawienia, podatkiRoku, settleMonthTaxes, type PodatkiMiesiaca } from "./tax";
 import { invoiceRowKey, isAdditionalInvoiceRow, moneyCents, settleInvoiceRows, sumMoney } from "./invoice-settlement";
 import { RAFAL } from "./logistyk-auta";
@@ -36,7 +36,11 @@ export function rafalProfitForLogistics(data: WorkspaceData, month: MiesiącId, 
   // Use the company's actual activity, lease and tax rules on the remaining ledger.
   // Preserve prior balances, saved monthly settings and any unattributed invoice premium.
   const sales = new Map(booked.map(s => [s.id, s]));
-  const remaining = { ...driverMonth(m, "zenia", data.vehicles),
+  const remaining = { ...m,
+    tankowanie: m.tankowanie.filter(t => costDriver(t, data.vehicles) !== "rafal"),
+    inneKoszty: m.inneKoszty.filter(c => purchaseOwner(c, data.vehicles) !== "rafal"),
+    // Removing an instalment must not reinstate a legacy charge it already replaced.
+    leasing: obliczLeasingLegacy(m),
     rafal: { days: [], payrollSettings: { ...tax.rafal.settings, enabled: false } },
     faktury: m.faktury.map(f => {
       const own = sales.get(f.id);

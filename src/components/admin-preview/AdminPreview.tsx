@@ -5,7 +5,7 @@ import { DriverAvatar } from "../admin/DriverAvatar";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DaneMiesiaca, MiesiącId, PDFImportDiagnosticRow, WorkspaceData } from "@/lib/types";
 import { PREVIEW_DRIVERS, preparePreviewSnapshot, previewMonth, previewSearch, readPreviewLocation, type PreviewDay, type PreviewLocation, type PreviewSection } from "@/lib/admin-preview";
-import { formatZl, czyTankowanieWliczane, obliczLeasingLegacy } from "@/lib/business-logic";
+import { formatZl, czyTankowanieWliczane } from "@/lib/business-logic";
 import { MIESIACE_ZAKRESU, POLSKIE_MIESIACE, getDefaultMonth } from "@/lib/dates";
 import { calculateInvoiceAmounts } from "@/lib/invoice-amounts";
 import { invoiceDriverGroups, savedInvoicePreview } from "@/lib/invoice-import";
@@ -111,7 +111,7 @@ export function AdminPreview({ source, updatedAt, live }: { source: WorkspaceDat
       vehicle: snapshot.vehicles?.find(v => v.id === t.vehicleId)?.registration ?? t.vehicleId ?? null })),
     ...dane.inneKoszty.map(k => ({ id: `cost-${k.id}`, date: k.data, label: k.nazwa || kategoriaLabel(k.kategoria), category: "pozostale" as const, included: true, status: "", source: k, vehicle: null })),
   ].sort((a, b) => b.date.localeCompare(a.date));
-  const legacyLease = result.leasing > 0 ? obliczLeasingLegacy(dane) : 0;
+  const legacyLease = result.leasingLegacy;
 
   return <div className="admin-preview">
     <div className="pv-mode"><span><IconLock size={14} aria-hidden />{live ? "Panel administratora · zapis do bazy" : "Podgląd · tylko odczyt"}</span><a href={legacyUrl("podsumowanie")}>Wróć do obecnego panelu</a></div>

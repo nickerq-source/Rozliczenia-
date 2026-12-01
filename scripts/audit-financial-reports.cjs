@@ -54,6 +54,13 @@ async function main() {
     const novTax = podatkiMiesiaca(data, 11);
     console.log("November Rafał only: CSV itemized tax cost =", exported, "tax engine =", novTax.kosztyPodatkowe);
     await page.getByRole("navigation", { name: "Działy firmy" }).getByRole("button", { name: "Raport", exact: true }).click();
+    async function openStatementDetails() {
+      for (const title of ["Szczegóły wypłat i wydatków miesiąca", "Wypłaty, zakupy i leasing: szczegóły", "Co składa się na leasing?", "Rozwinięcie podatków i składek za okres"]) {
+        const summary = page.locator("details:not([open]) > summary").filter({hasText:title}).first();
+        if (await summary.isVisible()) await summary.click();
+      }
+    }
+    await openStatementDetails();
     const annualRow = page.getByText("Razem oficjalne (do podatku)", { exact: true }).locator("..");
     const annualText = await annualRow.innerText();
     const annualCost = Number(annualText.match(/[\d\s]+,\d{2}/)?.[0].replace(/\s/g, "").replace(",", "."));
@@ -78,6 +85,7 @@ async function main() {
     await page.goto("http://audit.invalid/admin?miesiac=11");
     await page.getByRole("button", { name: "Menu główne", exact: true }).first().click();
     const readAmount = async (label) => {
+      await openStatementDetails();
       const target = label === "Leasing" ? page.getByText(/^Leasing(?:\s*\(|$)/).filter({ visible: true }) : page.getByText(label, { exact: true });
       const container = target.first().locator("..");
       const raw = await container.innerText();
@@ -92,6 +100,8 @@ async function main() {
     const checks = [
       ["Przychód brutto", "Sprzedaż brutto ujęta w rozliczeniu miesiąca", "Przychód brutto łącznie (faktury)", 24600],
       ["Wypłaty kierowców razem", "Wypłaty kierowców razem", "Wypłaty kierowców razem", 4700],
+      ["Bieżące zakupy i leasing", "− Bieżące zakupy i leasing", "− Bieżące zakupy i leasing", 1476],
+      ["Razem podatki i zobowiązania", "− Podatki i składki łącznie", "− Podatki i składki łącznie", 9242.84],
       ["Paliwo brutto", "Paliwo", "Paliwo", 123],
       ["Inne koszty brutto", "Inne koszty", "Inne koszty", 1353],
       ["Leasing brutto", "Leasing", "Leasing razem (brutto)", 246],
@@ -140,6 +150,12 @@ async function main() {
       assert.equal(await readAmount(annualLabel), expected, "Raport: " + annualLabel);
     }
     assert.equal(await readAmount("Koszty uznane do podatku dochodowego"), 8737.58);
+    await page.getByRole("navigation", { name: "Działy firmy" }).getByRole("button", { name: "Podatki", exact: true }).click();
+    for (const [label, expected] of [["Sprzedaż brutto z faktur", 24600], ["− Wypłaty kierowców", 4700],
+      ["− Bieżące zakupy i leasing", 1476], ["− Podatki i składki łącznie", 9242.84],
+      ["Wynik transportu po podatkach, przed inwestycjami", 9181.16], ["Inwestycje brutto (po korektach)", 246], ["Wynik po inwestycjach", 8935.16]]) {
+      assert.equal(await readAmount(label), expected, "Podatki: " + label);
+    }
     console.log("Podsumowanie / Raport / CSV: zgodne wartości w", checks.length, "porównaniach. Wynik: 8935,16 zł; koszt podatkowy pozycji CSV: 8737,58 zł.");
     // Carry VAT from a loss-making July; compare the year with the sum of the actual exports.
     data.miesiace[7] = { ...domyslneDaneMiesiaca(7), leasing: 0, inneKoszty: [

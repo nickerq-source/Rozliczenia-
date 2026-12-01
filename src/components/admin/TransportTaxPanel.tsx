@@ -9,8 +9,8 @@ import { parseTransferCents, transferBalance, transferDate, type OwnerTransferCo
 import type { PodatkiMiesiaca } from "@/lib/tax";
 import type { OwnerTransfer, WynikMiesiaca } from "@/lib/types";
 import { IconPlus, IconReceipt } from "../ui/icons";
-import { investmentStatement, type InvestmentItem } from "@/lib/investments";
-import { InvestmentStatement } from "./InvestmentStatement";
+import { currentPurchases, investmentStatement, type InvestmentItem } from "@/lib/investments";
+import { TransportStatement } from "./TransportStatement";
 
 function Row({ label, amount, strong = false }: { label: ReactNode; amount: number; strong?: boolean }) {
   return <div className={`grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-1.5 text-sm ${strong ? "font-bold" : ""}`}>
@@ -94,17 +94,12 @@ export function TransportTaxPanel({ tax, result, investments, entries = [], busy
     </div>
     <div className="px-4 py-3">
       <h3 className="mb-1 text-sm font-bold">Rozliczenie z faktur</h3>
-      <dl>
-        <Row label="Sprzedaż transportu bez VAT" amount={tax.sprzedazNetto} />
-        <Row label="Faktury brutto (razem z VAT)" amount={t.revenueGross} strong />
-        <Row label="− Wypłaty kierowców i bieżące zakupy brutto" amount={sumMoney([costs, -statement.invested])} />
-        <Row label="− Podatki i składki naliczone za miesiąc" amount={t.taxLiabilities} />
-      </dl>
-      <InvestmentStatement statement={statement} finalTestId="transport-final" />
+      <TransportStatement revenue={t.revenueGross} wages={t.driverPayouts} purchases={currentPurchases(result, investments)}
+        taxes={t.taxLiabilities} investment={statement} finalTestId="transport-final" />
       <details className="border-t border-line"><summary className="cursor-pointer py-3 text-sm font-semibold">Koszty i składniki przelewu</summary>
-        <dl><Row label="Wypłata Żeni" amount={result.wynagrodzenieDoWyplaty} /><Row label="Wypłata Rafała" amount={tax.rafal.payout} />
+        <dl><Row label="Sprzedaż transportu bez VAT" amount={tax.sprzedazNetto} /><Row label="Wypłata Żeni" amount={result.wynagrodzenieDoWyplaty} /><Row label="Wypłata Rafała" amount={tax.rafal.payout} />
           <Row label="Paliwo" amount={result.paliwo} /><Row label="Inne koszty" amount={result.inne} /><Row label="Leasing" amount={result.leasing} />
-          <Row label="Razem wypłaty i zakupy brutto" amount={costs} strong />
+          <Row label="Razem wypłaty i zakupy brutto (z inwestycjami)" amount={costs} strong />
           <Row label="VAT do rozliczenia po odliczeniach" amount={Math.max(0, tax.vatDoZaplaty)} />
           <Row label="Rezerwa na podatek dochodowy właściciela" amount={tax.pitMiesiac} />
           <Row label="Rezerwa na zdrowotną właściciela" amount={tax.zdrowotna} />

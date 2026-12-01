@@ -28,8 +28,8 @@ import {
 import { kosztyWgKategorii, getUstawienia } from "@/lib/tax";
 import type { CompanyPeriod } from "@/lib/company-settlement";
 import { CompanyForecast } from "../admin/CompanyForecast";
-import { InvestmentStatement } from "../admin/InvestmentStatement";
-import { investmentStatement } from "@/lib/investments";
+import { TransportStatement } from "../admin/TransportStatement";
+import { currentPurchases, investmentStatement } from "@/lib/investments";
 import { cn } from "@/lib/utils";
 import { Rozliczenie5050Panel } from "../Rozliczenie5050Panel";
 import { sumMoney } from "@/lib/invoice-settlement";
@@ -125,6 +125,10 @@ export function RaportTab({ data, period }: Props) {
       m: MiesiącId;
       przychod: number;
       koszty: number;
+      active: boolean;
+      ongoing: number;
+      invested: number;
+      after: number;
       paliwo: number;
       wynagrodzenie: number;
       zysk: number;
@@ -137,7 +141,9 @@ export function RaportTab({ data, period }: Props) {
       const dane = data.miesiace[m] ?? domyslneDaneMiesiaca(m);
       const wynik = obliczWynikMiesiaca(m, dane, u, data.miesiace);
 
-      const aktywny = tax.aktywny;
+      const investment = investmentStatement(tax.cashflowPoPodatkach, period.investments.items.filter(item => item.month === m));
+      // Opposite entries may net to zero for tax while still belonging to separate expense categories.
+      const aktywny = tax.aktywny || investment.items.length > 0 || [wynik.paliwo, wynik.inne, wynik.leasing].some(v => v !== 0);
 
       if (aktywny) {
         aktywne++;
@@ -158,18 +164,21 @@ export function RaportTab({ data, period }: Props) {
         paliwo += wynik.paliwo;
         inne += wynik.inne;
         leasing += wynik.leasing;
-        const wpisy = wynik.leasing !== 0 ? pozycjeLeasingu(dane, u).filter(w => w.brutto !== 0) : [];
+        const wpisy = pozycjeLeasingu({ inneKoszty: dane.inneKoszty, leasing: wynik.leasingLegacy }, u).filter(w => w.brutto !== 0);
         if (wpisy.length) leasingMiesieczny.push({ m, wpisy });
         zysk += wynik.zysk;
       }
 
       miesieczne.push({
+        active: aktywny,
+        ongoing: sumMoney([wynik.kosztyOperacyjne, -investment.invested]),
+        invested: investment.invested, after: investment.after,
         m,
         przychod: wynik.przychod,
         koszty: aktywny ? wynik.kosztyOperacyjne : 0,
         paliwo: wynik.paliwo,
         wynagrodzenie: wynik.wynagrodzenieDoWyplaty + wynik.rafal.payout,
-        zysk: investmentStatement(tax.cashflowPoPodatkach, period.investments.items.filter(item => item.month === m)).before,
+        zysk: investment.before,
       });
 
       // Ranking tygodni + suma km/kółek z importów PDF
@@ -181,7 +190,7 @@ export function RaportTab({ data, period }: Props) {
           kolkaTotal += imp.ileKolek;
         }
         const invoiceGross = calculateInvoiceAmounts(saved, u).brutto;
-        if (invoiceGross > 0) {
+        if (invoiceGross !== 0) {
           ranking.push({
             id: saved.id,
             label: saved.customRange
@@ -213,9 +222,10 @@ export function RaportTab({ data, period }: Props) {
 
   const maxSlupek = Math.max(
     1,
-    ...raport.miesieczne.map((x) => Math.max(x.przychod, x.koszty))
+    ...raport.miesieczne.map(x => Math.max(Math.abs(x.przychod), Math.abs(x.ongoing)))
   );
-  const aktywneMiesieczne = raport.miesieczne.filter((x) => x.przychod > 0 || x.koszty > 0);
+  const purchases = currentPurchases(raport, period.investments.items);
+  const aktywneMiesieczne = raport.miesieczne.filter(x => x.active);
   const najlepszyMiesiac = aktywneMiesieczne.reduce<typeof aktywneMiesieczne[number] | null>(
     (best, x) => (!best || x.zysk > best.zysk ? x : best),
     null
@@ -246,7 +256,11 @@ export function RaportTab({ data, period }: Props) {
           <IconChartBar size={20} className="text-amber-brand" />
           <h2 className="text-lg font-bold text-white">Raport · {period.label}</h2>
         </div>
-        <InvestmentStatement statement={period.investments} />
+        <TransportStatement revenue={raport.przychod} wages={sumMoney([raport.wynagrodzenie, podatkiSuma.rafal.payout])}
+          purchases={purchases} taxes={period.totals.liabilities} investment={period.investments} />
+        {podatkiSuma.rafal.incomplete && <p className="text-sm text-amber-300">Niepełne dane rozliczenia Rafała.</p>}
+        <details className="border-b border-line">
+          <summary className="cursor-pointer py-3 text-sm font-bold text-amber-brand">Wypłaty, zakupy i leasing: szczegóły</summary>
 
         <Row label="Przychód brutto łącznie (faktury)" value={raport.przychod} />
 
@@ -268,17 +282,18 @@ export function RaportTab({ data, period }: Props) {
         <Row label="Żenia · składka zdrowotna" value={raport.zdrowotnaPrac} />
         <Row label="Żenia · pozostałe składki ZUS" value={raport.zusPrac} />
         {podatkiSuma.rafal.charges > 0 && <Row label="Rafał · zobowiązania z umowy" value={podatkiSuma.rafal.charges} />}
-        {podatkiSuma.rafal.incomplete && <p className="text-sm text-amber-300">Raport zawiera niepełne lub nieuzgodnione rozliczenie Rafała.</p>}
 
         <p className="mb-1 mt-4 text-xs font-bold uppercase tracking-wider text-dim">
-          Koszty zakupowe — VAT według dokumentów
+          Bieżące zakupy brutto
         </p>
         <Row label="Paliwo" value={raport.paliwo} />
-        <Row label="Inne koszty" value={raport.inne} />
-        <Row label="Leasing razem (brutto)" value={raport.leasing} />
+        <Row label="Zakupy bieżące bez paliwa i leasingu" value={purchases.other} />
+        <Row label="Leasing bieżący (bez inwestycji)" value={purchases.lease} />
+        <Row label="Razem zakupy bieżące" value={purchases.total} />
         {raport.leasingMiesieczny.length > 0 && (
           <details className="mb-2 border-b border-line pb-2">
             <summary className="cursor-pointer py-2 text-sm text-amber-brand">Co składa się na leasing?</summary>
+            <Row label="Leasing razem (brutto)" value={raport.leasing} />
             <dl className="space-y-3">
               {raport.leasingMiesieczny.map(({ m, wpisy }) => (
                 <div key={m}>
@@ -293,11 +308,14 @@ export function RaportTab({ data, period }: Props) {
           </details>
         )}
 
+        <p className="mt-4 text-xs font-bold uppercase text-dim">Rozliczenie wszystkich wydatków, wraz z inwestycjami</p>
+        <Row label="Inne koszty" value={raport.inne} />
         <Row label="Wydatki razem (z inwestycjami)" value={sumMoney(raport.miesieczne.map(m => m.koszty))} />
         <Row label="Wynik przed podatkami (po inwestycjach)" value={raport.zysk} />
         <Row label="− VAT do zapłaty" value={podatkiSuma.vatDoZaplaty} />
         <Row label="− Podatek dochodowy transportu" value={podatkiSuma.pit} />
         <Row label="− Rezerwa na zdrowotną właściciela" value={podatkiSuma.zdrowotna} />
+        </details>
       </Card>
       <CompanyForecast period={period} />
 
@@ -340,6 +358,15 @@ export function RaportTab({ data, period }: Props) {
               <p className="tabular-nums">{formatZl(najgorszyMiesiac?.zysk ?? 0)}</p>
             </div>
           </div>
+          <details className="mt-3 border-y border-line">
+            <summary className="cursor-pointer py-3 text-sm font-semibold text-amber-brand">Wyniki miesiąc po miesiącu</summary>
+            <table className="w-full text-right text-xs tabular-nums"><thead className="text-dim"><tr>
+              <th scope="col" className="text-left">Miesiąc</th><th scope="col">Przed inwest.</th><th scope="col">Inwestycje</th><th scope="col">Po inwest.</th>
+            </tr></thead><tbody>{aktywneMiesieczne.map(x => <tr key={x.m} className="border-t border-line">
+              <th scope="row" className="py-2 text-left font-medium">{POLSKIE_MIESIACE[x.m].slice(0, 3)}</th>
+              {[x.zysk, x.invested, x.after].map((v, i) => <td key={i}>{formatZl(v)}</td>)}
+            </tr>)}</tbody></table>
+          </details>
           <div className="mt-3 space-y-1 text-sm">
             <div className="flex justify-between">
               <span className="text-dim">Średni wynik przed inwestycjami</span>
@@ -357,9 +384,11 @@ export function RaportTab({ data, period }: Props) {
         </Card>
       )}
 
-      {/* ── SEKCJA: PODATKI — SZACUNEK ───────────────────────────────────── */}
+      {/* Rozpiska podatkowa nie jest drugim wynikiem transportu. */}
       <Card>
-        <div className="flex items-center gap-2 mb-1">
+        <details>
+        <summary className="cursor-pointer text-sm font-bold text-amber-brand">Rozwinięcie podatków i składek za okres</summary>
+        <div className="mt-3 flex items-center gap-2 mb-1">
           <IconMoneybag size={18} className="text-amber-brand" />
           <h3 className="text-sm font-bold uppercase tracking-wider text-dim">
             Podatki i składki · {period.label}
@@ -409,7 +438,7 @@ export function RaportTab({ data, period }: Props) {
         <p className="text-xs font-bold uppercase tracking-wider text-amber-brand mb-1 mt-4">Zdrowotna właściciela — rezerwa</p>
         <Row label="Suma rezerw na zdrowotną właściciela" value={podatkiSuma.zdrowotna} />
 
-        <p className="text-xs font-bold uppercase tracking-wider text-amber-brand mb-1 mt-4">Ile zostaje</p>
+        <p className="text-xs font-bold uppercase tracking-wider text-amber-brand mb-1 mt-4">Wynik po uwzględnieniu inwestycji</p>
         <Row label="Wynik gotówkowy przed podatkami" value={raport.zysk} />
         <Row label="Po dochodowym i zdrowotnej — przed VAT" value={podatkiSuma.zyskPo} />
         <Row label="Wynik transportu po kosztach i podatkach" value={podatkiSuma.cashflow} valueClass={podatkiSuma.cashflow >= 0 ? "text-green-300" : "text-red-300"} />
@@ -470,6 +499,7 @@ export function RaportTab({ data, period }: Props) {
             <p className="mt-1 text-xs text-dim">* Dodatnie saldo VAT: do zapłaty. Ujemne: do przeniesienia, nie do wypłaty.</p>
           </div>
         )}
+        </details>
       </Card>
 
       {/* ── SEKCJA: KOSZTY WEDŁUG KATEGORII ──────────────────────────────── */}
@@ -587,42 +617,42 @@ export function RaportTab({ data, period }: Props) {
         <div className="flex items-center gap-2 mb-4">
           <IconChartBar size={18} className="text-amber-brand" />
           <h3 className="text-sm font-bold uppercase tracking-wider text-dim flex-1">
-            Przychód vs koszty
+            Sprzedaż i wydatki bieżące przed podatkami właściciela
           </h3>
           <span className="flex items-center gap-2 text-[10px] text-dim">
             <span className="flex items-center gap-1">
               <span className="inline-block w-2.5 h-2.5 rounded-sm bg-amber-brand" /> przychód
             </span>
             <span className="flex items-center gap-1">
-              <span className="inline-block w-2.5 h-2.5 rounded-sm bg-red-400/80" /> koszty
+              <span className="inline-block w-2.5 h-2.5 rounded-sm bg-red-400/80" /> bez inwestycji
             </span>
           </span>
         </div>
 
         <div className="flex items-end justify-between gap-1 h-32">
-          {raport.miesieczne.map(({ m, przychod, koszty }) => (
+          {raport.miesieczne.map(({ m, przychod, ongoing: koszty }) => (
             <div key={m} className="flex-1 flex flex-col items-center gap-1 min-w-0">
               <div className="flex items-end gap-0.5 h-24 w-full justify-center">
                 <div className="flex flex-col items-center justify-end h-full w-[40%] max-w-4">
-                  {przychod > 0 && (
+                  {przychod !== 0 && (
                     <span className="text-[8px] text-amber-brand tabular-nums leading-none mb-0.5">
                       {Math.round(przychod / 1000)}k
                     </span>
                   )}
                   <div
                     className="w-full rounded-t-sm bg-amber-brand"
-                    style={{ height: `${(przychod / maxSlupek) * 100}%`, minHeight: przychod > 0 ? 2 : 0 }}
+                    style={{ height: `${(Math.abs(przychod) / maxSlupek) * 100}%`, minHeight: przychod !== 0 ? 2 : 0 }}
                   />
                 </div>
                 <div className="flex flex-col items-center justify-end h-full w-[40%] max-w-4">
-                  {koszty > 0 && (
+                  {koszty !== 0 && (
                     <span className="text-[8px] text-red-300 tabular-nums leading-none mb-0.5">
                       {Math.round(koszty / 1000)}k
                     </span>
                   )}
                   <div
                     className="w-full rounded-t-sm bg-red-400/80"
-                    style={{ height: `${(koszty / maxSlupek) * 100}%`, minHeight: koszty > 0 ? 2 : 0 }}
+                    style={{ height: `${(Math.abs(koszty) / maxSlupek) * 100}%`, minHeight: koszty !== 0 ? 2 : 0 }}
                   />
                 </div>
               </div>

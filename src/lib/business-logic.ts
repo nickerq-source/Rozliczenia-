@@ -228,6 +228,11 @@ export function pozycjeLeasingu(daneM: Pick<DaneMiesiaca, "inneKoszty" | "leasin
   ];
 }
 
+// The default lease is not an expense in a month containing only refunds or a standing contract.
+export function hasOperatingActivity(revenue: number, documentedPurchases: number, wages: number): boolean {
+  return revenue > 0 || documentedPurchases > 0 || wages > 0;
+}
+
 export function obliczLeasingLegacy(daneM: Pick<DaneMiesiaca, "inneKoszty" | "leasing">): number {
   // Only a replacement for Zenia's legacy lease suppresses that legacy amount.
   const replaced = (daneM.inneKoszty ?? []).some(k => czyKosztLeasingu(k) && !k.companyExpense && k.driverId !== "rafal" && parseNum(k.koszt) > 0);
@@ -282,20 +287,10 @@ export function obliczWynikMiesiaca(
   );
   const paliwo = obliczKosztPaliwa(daneM.tankowanie, ustawienia);
   const inne = obliczInneKoszty(daneM.inneKoszty, ustawienia);
-  const maJawnyLeasing = (daneM.inneKoszty ?? []).some(
-    (koszt) => czyKosztLeasingu(koszt) && parseNum(koszt.koszt) > 0
-  );
-  const miesiacAktywny =
-    przychod > 0
-    || wynagrodzenie > 0
-    || paliwo > 0
-    || inne > 0
-    || maJawnyLeasing;
-  // Pole `leasing` jest legacy i ma domyślne 2300 zł również w pustych,
-  // przyszłych miesiącach. Nie traktujemy tej wartości jako poniesionego
-  // kosztu na podstawie samej stałej umowy Rafała.
-  // Signed, documented lease entries also count in a month containing only a refund.
-  const leasing = obliczKosztLeasingu({ inneKoszty: daneM.inneKoszty, leasing: miesiacAktywny ? daneM.leasing : 0 }, ustawienia);
+  const explicitLease = obliczKosztLeasingu({ inneKoszty: daneM.inneKoszty, leasing: 0 }, ustawienia);
+  const active = hasOperatingActivity(przychod, sumMoney([paliwo, inne, explicitLease]), wynagrodzenie);
+  const leasingLegacy = active ? obliczLeasingLegacy(daneM) : 0;
+  const leasing = sumMoney([explicitLease, leasingLegacy]);
 
   // Stałe obciążenia pracownika są realnym miesięcznym kosztem firmy na
   // wierzchu wypłaty liczonej z kółek. Naliczamy je tylko w miesiącu z wypłatą.
@@ -336,7 +331,7 @@ export function obliczWynikMiesiaca(
     obciazeniaPracownika,
     paliwo,
     inne,
-    leasing,
+    leasing, leasingLegacy,
     kosztyOperacyjne: wynikOperacyjny.operatingCosts,
     zysk: wynikOperacyjny.cashBeforeTaxes,
     liczbaSobotPrzepracowanych: liczbaSobot,

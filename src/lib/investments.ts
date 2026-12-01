@@ -21,11 +21,18 @@ export function expensePurpose(entry: WpisInnegoKosztu): Purpose {
 
 export function monthInvestments(month: MiesiącId, entries: WpisInnegoKosztu[], settings?: CostSettings) {
   return entries.filter(entry => expensePurpose(entry) === "investment").map(entry => ({
-    id: entry.id, month, name: entry.nazwa?.trim() || "Zakup firmowy", gross: rozbijWpis(entry, settings).brutto,
+    id: entry.id, month, lease: entry.kategoria === "leasing", name: entry.nazwa?.trim() || "Zakup firmowy", gross: rozbijWpis(entry, settings).brutto,
   })).filter(item => item.gross !== 0);
 }
 
 export type InvestmentItem = ReturnType<typeof monthInvestments>[number];
+
+export function currentPurchases(costs: { paliwo: number; inne: number; leasing: number }, items: InvestmentItem[]) {
+  const netOfInvestments = (gross: number, lease: boolean) => sumMoney([gross, ...items.filter(i => i.lease === lease).map(i => -i.gross)]);
+  const other = netOfInvestments(costs.inne, false);
+  const lease = netOfInvestments(costs.leasing, true);
+  return { fuel: costs.paliwo, other, lease, total: sumMoney([costs.paliwo, other, lease]) };
+}
 
 export function investmentStatement(finalCash: number, items: InvestmentItem[]) {
   const invested = sumMoney(items.map(item => item.gross));

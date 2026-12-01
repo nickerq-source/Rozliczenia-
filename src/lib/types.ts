@@ -577,6 +577,7 @@ export interface WynikMiesiaca {
   paliwo: number;
   inne: number;
   leasing: number;
+  leasingLegacy: number; // monthly field actually included in the settled lease
   kosztyOperacyjne: number; // wypłata po potrąceniach + obciążenia + zakupy + leasing
   zysk: number;
   liczbaSobotPrzepracowanych: number;

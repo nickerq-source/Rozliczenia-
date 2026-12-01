@@ -12,7 +12,7 @@ import {
   WpisInnegoKosztu,
   WpisTankowania,
 } from "@/lib/types";
-import { obliczLeasingLegacy, czyTankowanieWliczane, obliczWynikMiesiaca, formatZl, formatZlCaly } from "@/lib/business-logic";
+import { czyTankowanieWliczane, obliczWynikMiesiaca, formatZl, formatZlCaly } from "@/lib/business-logic";
 import { POLSKIE_MIESIACE } from "@/lib/dates";
 import { Card } from "../ui/Card";
 import { PodatkiCard } from "../PodatkiCard";
@@ -41,8 +41,8 @@ import { cn } from "@/lib/utils";
 import { companyTaxLiabilities, cumulativeStatementRows, type CompanyPeriod } from "@/lib/company-settlement";
 import { sumMoney } from "@/lib/invoice-settlement";
 import { purchaseDocumentInfo } from "@/lib/purchase-amounts";
-import { investmentLabels, investmentStatement, monthInvestments } from "@/lib/investments";
-import { InvestmentStatement } from "../admin/InvestmentStatement";
+import { currentPurchases, investmentLabels, investmentStatement, monthInvestments } from "@/lib/investments";
+import { TransportStatement } from "../admin/TransportStatement";
 
 function Row({
   icon,
@@ -128,6 +128,7 @@ export function PodsumowanieTab({
 }: PodsumowanieProps) {
   const wynik = useMemo(() => obliczWynikMiesiaca(miesiac, dane, ustawienia, months), [miesiac, dane, ustawienia, months]);
   const investments = investmentStatement(podatki?.cashflowPoPodatkach ?? wynik.zysk, monthInvestments(miesiac, dane.inneKoszty ?? [], ustawienia));
+  const purchases = currentPurchases(wynik, investments.items);
   const taxFreeAmountForModule = ustawienia
     ? efektywnaKwotaWolna(ustawienia)
     : 0;
@@ -291,8 +292,8 @@ export function PodsumowanieTab({
         });
       }
     }
-    const leasingLegacy = obliczLeasingLegacy(dane);
-    if (wynik.leasing > 0 && leasingLegacy > 0) {
+    const leasingLegacy = wynik.leasingLegacy;
+    if (leasingLegacy !== 0) {
       dodatkowe.push({
         data: "",
         typ: "leasing",
@@ -321,6 +322,8 @@ export function PodsumowanieTab({
     ["Przychód brutto", wynik.przychod],
     ["Wypłaty kierowców razem", sumMoney([wynik.wynagrodzenieDoWyplaty, wynik.rafal.payout])],
     ["Paliwo brutto", wynik.paliwo], ["Inne koszty brutto", wynik.inne], ["Leasing brutto", wynik.leasing],
+    ["Bieżące zakupy i leasing", purchases.total],
+    ["Leasing bieżący (bez inwestycji)", purchases.lease],
     ["Wydatki razem (z inwestycjami)", wynik.kosztyOperacyjne],
     ["Wynik gotówkowy przed podatkami", wynik.zysk],
     ["Koszty uznane do podatku dochodowego", sumMoney(kosztyEksport.map(k => k.kosztPodatkowy))],
@@ -497,7 +500,11 @@ export function PodsumowanieTab({
         <h2 className="text-lg font-bold text-white mb-4">
           Rozliczenie transportu · {POLSKIE_MIESIACE[miesiac]} 2026
         </h2>
-        {isAdmin && podatki && <InvestmentStatement statement={investments} />}
+        {isAdmin && podatki && <TransportStatement revenue={wynik.przychod}
+          wages={sumMoney([wynik.wynagrodzenieDoWyplaty, podatki.rafal.payout])} purchases={purchases}
+          taxes={companyTaxLiabilities(podatki)} investment={investments} />}
+        <details open={!isAdmin || !podatki}>
+          <summary className="cursor-pointer py-3 text-sm font-bold text-amber-brand">Szczegóły wypłat i wydatków miesiąca</summary>
 
         {/* PRZYCHÓD */}
         <div className="mb-3">
@@ -551,6 +558,7 @@ export function PodsumowanieTab({
         </div>
 
         <Row icon={<IconMoneybag size={18} />} label="Wynik przed podatkami (po inwestycjach)" value={wynik.zysk} />
+        </details>
       </Card>
 
       {/* Kasa na koniec miesiąca */}
