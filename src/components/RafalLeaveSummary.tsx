@@ -29,8 +29,8 @@ export function RafalLeaveSummary({ view, month, rate, total, missing, lang = "p
   const provisional = view.book.opening == null || (planner && view.book.annual == null);
   return <section aria-label={pl ? "Urlop Rafała" : "Отпуск Рафала"} className="my-3 border-y border-line py-3 text-sm text-ink">
     <table className="w-full"><caption className="pb-2 text-left font-bold">{pl ? "Urlop" : "Отпуск"} · {caption}{planner && (pl ? " · plan" : " · план")}</caption><tbody>
-      {row(pl ? "Pozostało po wpisanych dniach" : "Остаток после учтённых дней", low === high ? fmt(low) + (pl ? Math.abs(low) === 1 ? " dzień" : " dni" : " дн.") : fmt(low) + " / " + fmt(high) + (pl ? " dni" : " дн."))}
-      {row(pl ? "Dni urlopu w miesiącu" : "Дни отпуска за месяц", fmt(monthDays))}
+      {row(pl ? "Wykorzystane dni urlopu" : "Использованные дни отпуска", fmt(monthDays))}
+      {row(pl ? "Pozostałe dni urlopu" : "Оставшиеся дни отпуска", low === high ? fmt(low) + (pl ? Math.abs(low) === 1 ? " dzień" : " dni" : " дн.") : fmt(low) + " / " + fmt(high) + (pl ? " dni" : " дн."))}
       {row(pl ? "Szacunek netto za 1 dzień (8 h)" : "Оценка нетто за день (8 ч)", daily == null ? (pl ? "Z listy płac" : "По ведомости") : formatZl(daily))}
       {row(pl ? planner ? "Planowana kwota za urlop" : "Urlop w wypłacie netto" : planner ? "Плановая сумма" : "Отпуск в выплате нетто", pay === null ? (pl ? "Brak pełnej kwoty" : "Нет полной суммы") : formatZl(pay))}
     </tbody></table>
