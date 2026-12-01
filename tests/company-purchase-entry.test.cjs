@@ -55,6 +55,26 @@ test("Zwykły zakup firmy nie zastępuje dawnej raty; przepisanie raty nie dublu
   assert.equal(purchaseOwner(replacement.inneKoszty[0]),"zenia");
   assert.equal(old.leasing,2300);
 });
+test("Zapis brutto dawnej raty zastępuje ją raz i przelicza podatek od tej samej kwoty, bez zmiany historii",()=>{
+  const workspace=structuredClone(previewFixture);
+  const old=workspace.miesiace[11]={...workspace.miesiace[11],leasing:2300,leasingPaymentDate:"2026-12-05",inneKoszty:[]};
+  const before=podatkiMiesiaca(workspace,11);
+  const change={kind:"save",replaceLegacy:2300,originalLegacyDate:"2026-12-05",entry:{...entry,kategoria:"leasing",koszt:2615.8,
+    leasingMonth:"2026-11",data:"2026-12-05",vatDeductionPercent:100,vatDeductible:true}};
+  const next=applyPurchaseChange(old,11,change);
+  const after=podatkiMiesiaca({...workspace,miesiace:{...workspace.miesiace,11:next}},11);
+  assert.equal(next.leasing,0); assert.equal(next.inneKoszty.length,1); assert.equal(next.leasingPaymentDate,undefined);
+  assert.equal(obliczKosztLeasingu(next),2615.8); assert.equal(next.inneKoszty[0].driverId,"zenia");
+  assert.equal(Math.round((after.vatNaliczony-before.vatNaliczony)*100),48913);
+  assert.equal(Math.round((before.kosztyPodatkowe-after.kosztyPodatkowe)*100),17333);
+  assert.equal(Math.round((after.pitMiesiac-before.pitMiesiac)*100),2080);
+  assert.throws(()=>applyPurchaseChange(next,11,change),/zmien/);
+  const replacedElsewhere={...old,inneKoszty:[{...next.inneKoszty[0],id:"inna-karta"}]};
+  assert.throws(()=>applyPurchaseChange(replacedElsewhere,11,change),/zmieniła/);
+  assert.throws(()=>applyPurchaseChange({...old,zamkniety:{locked:true}},11,change),/zamknięty/);
+  assert.throws(()=>applyPurchaseChange(old,11,{...change,entry:{...change.entry,koszt:-100}}));
+  assert.equal(old.leasing,2300); assert.equal(old.inneKoszty.length,0);
+});
 test("Rata miesięczna: poprawienie daty nie tworzy dokumentu ani nie zmienia podatków",()=>{
   const workspace=structuredClone(previewFixture), old={...workspace.miesiace[11],leasing:2300,inneKoszty:[]};
   const due=month=>podatkiMiesiaca({...workspace,miesiace:{...workspace.miesiace,11:month}},11);

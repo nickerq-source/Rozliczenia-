@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { DaneMiesiaca, MiesiącId, UstawieniaPodatkowe } from "@/lib/types";
 import { formatZl, obliczLeasingLegacy } from "@/lib/business-logic";
-import { rozbijWpis } from "@/lib/purchase-amounts";
+import { domyslnyVatKategorii, rozbijWpis } from "@/lib/purchase-amounts";
 import { sumMoney } from "@/lib/invoice-settlement";
 import { expensePurpose } from "@/lib/investments";
 import { toISODate, POLSKIE_MIESIACE } from "@/lib/dates";
@@ -35,12 +35,19 @@ export function CompanyPurchaseBook({ month, data, settings, save, token, userNa
   const byId = new Map(ledger.filter(p=>p.zrodlo !== "tankowanie").map(p=>[p.id,shares.get(p)]));
   const totals = rows.map(r=>rozbijWpis(r,settings));
   const legacyDue = obliczLeasingLegacy(data);
-  function open(d: PurchaseDraft) { setProblem(""); setNotice(""); setDraft(d); }
+  function open(d: PurchaseDraft) {
+    setProblem(""); setNotice("");
+    const row = d.initial;
+    if (row.kategoria === "leasing" && (row.amountMode ?? settings.defaultCostAmountMode) === "netto") {
+      const { brutto } = rozbijWpis(row, settings);
+      setDraft({ ...d, initial: { ...row, amountMode:"brutto", koszt:brutto, netAmount:undefined, vatAmount:undefined } });
+    } else setDraft(d);
+  }
   function create(lease=false,convert=false) {
     const today = toISODate(new Date());
-    open({ initial: { id:crypto.randomUUID(), nazwa:lease ? "Leasing "+period : "", data:(convert && data.leasingPaymentDate) || (today.startsWith(period)?today:""),
-      koszt:convert?legacyDue:0, companyExpense:true, kategoria:"inne", paidBy:settings.defaultPayer ?? "Firma", documentStatus:"faktura", hasInvoice:true, amountMode:"brutto",
-      ...(lease ? {kategoria:"leasing",kategoriaZrodlo:"manual",leasingMonth:period} : {}) }, ...(convert ? {replaceLegacy:data.leasing, originalLegacyDate:data.leasingPaymentDate} : {}) });
+    open({ initial: { id:crypto.randomUUID(), nazwa:lease ? "Leasing "+period : "", data:lease ? (convert ? data.leasingPaymentDate ?? "" : "") : (today.startsWith(period)?today:""),
+      koszt:convert?legacyDue:0, companyExpense:true, kategoria:"inne", paidBy:convert ? "Firma" : settings.defaultPayer ?? "Firma", documentStatus:"faktura", hasInvoice:true, amountMode:"brutto",
+      ...(lease ? {...domyslnyVatKategorii("leasing",settings),kategoria:"leasing",kategoriaZrodlo:"manual",leasingMonth:period} : {}) }, ...(convert ? {replaceLegacy:data.leasing, originalLegacyDate:data.leasingPaymentDate} : {}) });
   }
   function reviewScan(scan: ReceiptScanResult | null, file: File) {
     const name=scan?.nazwa ?? scan?.productLine ?? "";
@@ -60,7 +67,7 @@ export function CompanyPurchaseBook({ month, data, settings, save, token, userNa
     const message = change.kind==="remove" ? "Usunięto koszt" : edited && edited.kategoria !== "leasing" ? "Zapisano zmiany kosztu" : "Zapisano koszt";
     const dateChange = edited && item && edited.data !== item.data ? ` Data: ${edited.data || "brak"} → ${item.data || "brak"}.` : "";
     const gross = item ? formatZl(rozbijWpis(item,settings).brutto) : "";
-    const previousGross = edited ? formatZl(rozbijWpis(edited,settings).brutto) : gross;
+    const previousGross = edited ? formatZl(rozbijWpis(edited,settings).brutto) : change.kind === "save" && change.replaceLegacy !== undefined ? formatZl(change.replaceLegacy) : gross;
     logChange({workspaceId:token,userName,entity:"cost",entityId:item?.id,action:change.kind==="remove"?"koszt_usuniety":"koszt_zapisany",
       description:item ? message+": "+item.nazwa+", "+(previousGross === gross ? gross : previousGross+" → "+gross)+dateChange : change.kind==="legacy" ? `Rata leasingu ${period}: ${formatZl(change.original)} → ${formatZl(change.amount)}. Data płatności: ${change.originalDate || "brak"} → ${change.paymentDate || "brak"}.` : message});
     setNotice(change.kind==="legacy"?"Zapisano zmiany raty.":message+".");
@@ -76,7 +83,8 @@ export function CompanyPurchaseBook({ month, data, settings, save, token, userNa
     {locked && <p className="mb-3 text-sm text-amber-brand">Miesiąc zamknięty. Wpisy są do podglądu.</p>}
     {draft ? <CompanyPurchaseEditor key={draft.initial.id} draft={draft} month={month} settings={settings} otherLeaseMonths={rows.filter(r=>r.id!==draft.initial.id && r.kategoria==="leasing").map(r=>r.leasingMonth ?? r.data?.slice(0,7))} save={commit} locked={locked} close={()=>setDraft(null)}/> : <>
       {(legacyDue > 0 || (data.leasing === 0 && data.leasingPaymentDate !== undefined)) && <MonthlyLeaseRow amount={data.leasing} paymentDate={data.leasingPaymentDate}
-        period={POLSKIE_MIESIACE[month]+" 2026"} locked={locked || busy} onSave={commit} onConvert={()=>create(true,true)}/>}
+        period={POLSKIE_MIESIACE[month]+" 2026"} locked={locked || busy} onEdit={()=>create(true,true)}
+        onClear={()=>void outside({kind:"legacy",original:data.leasing,originalDate:data.leasingPaymentDate,amount:0,paymentDate:data.leasingPaymentDate ?? ""})}/>}
       {!locked && <div className="grid grid-cols-2 gap-2">
         <button type="button" disabled={busy} onClick={()=>create()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-amber-brand px-2 text-sm font-bold text-amber-ink"><IconPlus size={16}/>Dodaj koszt</button>
         <button type="button" disabled={busy} onClick={()=>create(true)} className="min-h-11 rounded-md border border-line px-2 text-sm font-semibold">{legacyDue > 0 || rows.some(r=>r.kategoria==="leasing") ? "Dodaj osobną ratę" : "Dodaj leasing"}</button>

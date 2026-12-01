@@ -37,6 +37,7 @@ export function CompanyPurchaseEditor({ draft, settings, month, otherLeaseMonths
   const rate = entry.vatRate ?? defs.vatRate;
   const percent = (entry.vatDeductible ?? defs.vatDeductible) ? (entry.vatDeductionPercent ?? defs.vatDeductionPercent) : 0;
   const totals = rozbijWpis({ ...entry, koszt: amount ?? 0 }, settings);
+  const editing = !!draft.original || draft.replaceLegacy !== undefined;
   const readonly = locked;
   const prefix = "2026-" + String(month).padStart(2, "0");
   const dirty = JSON.stringify(entry) !== JSON.stringify(draft.initial) || (amount ?? 0) !== draft.initial.koszt || files.length > 0;
@@ -47,6 +48,7 @@ export function CompanyPurchaseEditor({ draft, settings, month, otherLeaseMonths
     if (busy || readonly) return;
     if (!entry.nazwa.trim()) { setError("Podaj nazwę pozycji."); return; }
     if (amount === null || amount === 0) { setError("Podaj niezerową kwotę z dokładnością do grosza."); return; }
+    if (draft.replaceLegacy !== undefined && amount < 0) { setError("Kwota miesięcznej raty musi być dodatnia."); return; }
     const invalidDate = purchaseDateError(entry, month, draft.original);
     if (invalidDate) { setError(invalidDate); return; }
     setBusy(true); setError("");
@@ -79,9 +81,10 @@ export function CompanyPurchaseEditor({ draft, settings, month, otherLeaseMonths
     } catch { setError("Brak sugestii. Sprawdź kategorię i VAT na dokumencie."); } finally {setBusy(false);}
   }
   return <form aria-label="Formularz kosztu firmy" onSubmit={e=>{ e.preventDefault(); void submit(); }} className="space-y-3">
-    <h3 className="font-bold">{draft.replaceLegacy !== undefined ? "Zamiana kwoty leasingu na wpis" : category === "leasing" ? (draft.original ? "Rata leasingu" : "Nowa pozycja leasingu") : draft.original ? (readonly ? "Szczegóły zakupu" : "Edycja kosztu") : "Nowy koszt firmy"}</h3>
+    <h3 className="font-bold">{category === "leasing" ? (editing ? "Rata leasingu" : "Nowa rata leasingu") : editing ? (readonly ? "Szczegóły zakupu" : "Edycja kosztu") : "Nowy koszt firmy"}</h3>
     <p className="text-sm text-dim">Rozliczenie: <strong>{POLSKIE_MIESIACE[month]} 2026.</strong>{" "}
       {category === "leasing" ? "Data płatności może być z innego miesiąca." : "Data zakupu to data z dokumentu, nie dzień wpisywania zmian."}</p>
+    {category === "leasing" && <p className="text-xs text-dim">{doc.included ? `Odliczenie VAT: ${percent}%.` : "Ten wpis nie jest rozliczany podatkowo."} Ubezpieczenie zwolnione z VAT wpisz osobno.</p>}
     {draft.warning && <p className="text-sm text-amber-brand">{draft.warning}</p>}
     <fieldset disabled={busy || readonly} className="min-w-0 space-y-3">
       <label className={label}>Nazwa zakupu<input className={input} value={entry.nazwa} onChange={e=>patch({nazwa:e.target.value})}
@@ -132,7 +135,7 @@ export function CompanyPurchaseEditor({ draft, settings, month, otherLeaseMonths
     </dl>
     {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     <div className="flex items-center gap-2">
-      {!readonly && <button type="submit" disabled={busy} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md bg-amber-brand px-3 font-bold text-amber-ink"><IconCheck size={17}/>{busy?"Przetwarzanie…":draft.original ? "Zapisz zmiany" : "Zapisz"}</button>}
+      {!readonly && <button type="submit" disabled={busy} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md bg-amber-brand px-3 font-bold text-amber-ink"><IconCheck size={17}/>{busy?"Przetwarzanie…":editing ? "Zapisz zmiany" : "Zapisz"}</button>}
       <button className={action} type="button" disabled={busy} onClick={cancel}>{readonly?"Zamknij":"Anuluj"}</button>
     </div>
   </form>;

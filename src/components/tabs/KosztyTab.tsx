@@ -1737,28 +1737,23 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
 
   // ─── LEASING ─────────────────────────────────────────────────────────────────
 
-  function setLeasing(val: number) {
-    onUpdate((prev) => ({ ...prev, leasing: val }));
-  }
-
-  function addLeasing(replaceLegacy = false) {
+  function addLeasing() {
     const leasingMonth = `2026-${String(miesiac).padStart(2, "0")}`;
     const istnieje = dane.inneKoszty.some((k) => k.kategoria === "leasing" && k.leasingMonth === leasingMonth);
     if (istnieje && !window.confirm("Jest już koszt leasingu za ten okres. Dodać osobną pozycję?")) {
       return;
     }
 
-    const kwotaStartowa = replaceLegacy ? parseNum(dane.leasing) : 0;
     onUpdate((prev) => ({
       ...prev,
       inneKoszty: [
         ...prev.inneKoszty,
         {
           id: uuidv4(),
-          data: replaceLegacy ? prev.leasingPaymentDate ?? "" : "",
+          data: "",
           nazwa: `Leasing ${leasingMonth}`,
-          ...(replaceLegacy ? { driverId: "zenia" as const } : { companyExpense: true as const }),
-          koszt: kwotaStartowa,
+          companyExpense: true as const,
+          koszt: 0,
           paidBy: "Firma",
           kategoria: "leasing",
           kategoriaZrodlo: "manual",
@@ -2805,25 +2800,11 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
 
         {obliczLeasingLegacy(dane) > 0 && (
           <div className="mb-3 rounded-2xl border border-amber-brand/35 bg-amber-brand/10 p-3">
-            <p className="text-xs font-bold text-amber-brand">Kwota z pola miesięcznego</p>
-            <p className="mt-1 text-xs text-dim">
-              Kwota sprzed rozpisania leasingu na osobne wpisy. Nie potwierdza płatności.
-            </p>
-            <div className="mt-2 grid grid-cols-[1fr_auto] gap-2">
-              <NumInput
-                value={dane.leasing}
-                onChange={setLeasing}
-                placeholder="2300"
-                className="!text-base"
-              />
-              {!driverProfile && <button
-                type="button"
-                onClick={() => addLeasing(true)}
-                className="rounded-xl bg-amber-brand px-3 py-2 text-sm font-extrabold text-amber-ink"
-              >
-                Zamień na wpis
-              </button>}
-            </div>
+            <p className="text-xs font-bold text-amber-brand">Rata miesięczna: {formatZl(dane.leasing)}</p>
+            <a href={`/admin?miesiac=${miesiac}&menu=firma&zakladka=koszty`} target="_blank" rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center text-sm font-bold text-amber-brand">
+              Edytuj ratę brutto w kosztach firmy
+            </a>
           </div>
         )}
 

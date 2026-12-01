@@ -1,5 +1,6 @@
 import type { DaneMiesiaca, MiesiącId, WpisInnegoKosztu } from "./types";
 import { invoiceDate, parseMoneyCents } from "./invoice-settlement";
+import { obliczLeasingLegacy } from "./business-logic";
 
 type Purchase = WpisInnegoKosztu;
 export type PurchaseChange =
@@ -44,7 +45,8 @@ export function applyPurchaseChange(month: DaneMiesiaca, id: MiesiącId, change:
   const invalidDate = purchaseDateError(e, id, found);
   if (invalidDate) throw new Error(invalidDate);
   if (change.replaceLegacy !== undefined && (found || change.replaceLegacy !== month.leasing ||
-      change.originalLegacyDate !== month.leasingPaymentDate || e.kategoria !== "leasing"))
+      change.replaceLegacy !== obliczLeasingLegacy(month) ||
+      change.originalLegacyDate !== month.leasingPaymentDate || e.kategoria !== "leasing" || e.koszt <= 0))
     throw new Error("Rata leasingu zmieniła się. Sprawdź wpis przed zapisem.");
   const converting = change.replaceLegacy !== undefined;
   const entry: Purchase = { ...e, nazwa: e.nazwa.trim(), companyExpense: found ? found.companyExpense : converting ? undefined : true,

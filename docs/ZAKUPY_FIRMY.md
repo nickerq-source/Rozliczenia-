@@ -4,7 +4,7 @@ Menu główne → Koszty → Zakupy. Nowy zakup jest kosztem firmy, niezależnie
 
 **Edycja kosztu:** w miesiącu zakupu wybierz przy istniejącym wpisie „Edytuj koszt”, popraw kwotę lub datę z dokumentu i wybierz „Zapisz zmiany”. Na przykład w grudniu możesz poprawić sierpień: wpis, VAT i koszt do podatku dochodowego pozostają w sierpniu. Sam dzień wykonania poprawki nie jest datą zakupu. Starszy wpis bez daty można poprawić kwotowo bez dopisywania fikcyjnej daty.
 
-**Edycja leasingu:** kliknij „Edytuj ratę” przy właściwej kwocie i „Zapisz zmiany”. Dotyczy też dawnej miesięcznej raty bez dokumentu. Data płatności jest opcjonalna i może być z innego miesiąca. Kwota pozostaje w wybranym miesiącu rozliczenia; data nie przenosi kosztu ani VAT. „Dodaj osobną ratę” służy wyłącznie do kolejnej opłaty.
+**Edycja leasingu:** wybierz miesiąc → „Edytuj ratę” → wpisz brutto → „Zapisz zmiany”. Tak samo działa dawne pole miesięczne: zapis zastępuje je jedną ratą na fakturze (domyślnie VAT 23%, odliczenie 100%). Anulowanie lub samo wyświetlenie nie zmienia podatków. We wcześniej zapisanych dokumentach pozostają ich stawki i wyjątki. Data płatności jest opcjonalna i nie przenosi kosztu ani VAT między miesiącami. „Dodaj leasing” / „Dodaj osobną ratę” służy wyłącznie do nowej opłaty. Ubezpieczenie zwolnione z VAT na tej samej fakturze jest osobnym kosztem, nie częścią brutto raty opodatkowanej.
 
 Formularz działa na kopii roboczej. Ręczne wprowadzenie, aparat i galeria prowadzą do tego samego przycisku **Zapisz**. Odczyt zdjęcia jest opcjonalny. Potwierdzenie pojawia się po zapisie z kontrolą wersji. Anulowanie nie zmienia rozliczeń. Zamknięty miesiąc jest tylko do odczytu.
 
