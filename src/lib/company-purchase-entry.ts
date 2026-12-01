@@ -38,7 +38,13 @@ export function applyPurchaseChange(month: DaneMiesiaca, id: MiesiącId, change:
   const key = change.kind === "remove" ? change.original.id : change.entry.id;
   const found = month.inneKoszty.find(p => p.id === key);
   if (JSON.stringify(found) !== JSON.stringify(change.original)) throw new Error("Ten wpis został zmieniony. Otwórz go ponownie.");
-  if (change.kind === "remove") return { ...month, inneKoszty: month.inneKoszty.filter(p => p.id !== key) };
+  function updatedCosts(inneKoszty: Purchase[], converting = false): DaneMiesiaca {
+    // Removing the final replacement must not bring its old monthly amount back.
+    const revivesOldAmount = month.leasing > 0 && obliczLeasingLegacy(month) === 0 &&
+      obliczLeasingLegacy({ leasing:month.leasing, inneKoszty }) > 0;
+    return { ...month, ...(converting || revivesOldAmount ? {leasing:0, leasingPaymentDate:undefined} : {}), inneKoszty };
+  }
+  if (change.kind === "remove") return updatedCosts(month.inneKoszty.filter(p => p.id !== key));
   const e = change.entry;
   if (!e.id || !e.nazwa.trim() || e.koszt === 0 || parsePurchaseAmount(String(e.koszt)) !== e.koszt)
     throw new Error("Podaj nazwę i niezerową kwotę zakupu.");
@@ -51,6 +57,5 @@ export function applyPurchaseChange(month: DaneMiesiaca, id: MiesiącId, change:
   const converting = change.replaceLegacy !== undefined;
   const entry: Purchase = { ...e, nazwa: e.nazwa.trim(), companyExpense: found ? found.companyExpense : converting ? undefined : true,
     driverId: converting ? "zenia" : found?.driverId };
-  return { ...month, ...(converting ? { leasing: 0, leasingPaymentDate: undefined } : {}),
-    inneKoszty: found ? month.inneKoszty.map(p => p.id === key ? entry : p) : [...month.inneKoszty, entry] };
+  return updatedCosts(found ? month.inneKoszty.map(p => p.id === key ? entry : p) : [...month.inneKoszty, entry], converting);
 }

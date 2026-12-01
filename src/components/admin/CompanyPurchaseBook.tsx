@@ -9,7 +9,7 @@ import { expensePurpose } from "@/lib/investments";
 import { toISODate, POLSKIE_MIESIACE } from "@/lib/dates";
 import { allocateShares, zbierzPozycjeMiesiaca } from "@/lib/rozliczenie-5050";
 import type { PurchaseChange } from "@/lib/company-purchase-entry";
-import { MonthlyLeaseRow } from "./MonthlyLeaseRow";
+import { companyPurchaseList } from "@/lib/company-purchase-list";
 import { logChange } from "@/lib/audit";
 import { receiptHasImportantData, type ReceiptScanResult } from "@/lib/receipt-scan-client";
 import { kategoryzujLokalnie } from "@/lib/categorize";
@@ -19,8 +19,9 @@ import { IconPlus, IconChevronDown, IconTrash } from "../ui/icons";
 import { CompanyPurchaseEditor, type PurchaseDraft } from "./CompanyPurchaseEditor";
 
 export type PurchaseSave = (month: MiesiącId, change: PurchaseChange) => Promise<void>;
-export function CompanyPurchaseBook({ month, data, settings, save, token, userName }: {
-  month: MiesiącId; data: DaneMiesiaca; settings: UstawieniaPodatkowe; save: PurchaseSave; token: string; userName: string;
+export function CompanyPurchaseBook({ month, data, months, bookedMonthly, settings, save, token, userName }: {
+  month: MiesiącId; data: DaneMiesiaca; months?: Partial<Record<MiesiącId, DaneMiesiaca>>; bookedMonthly: number;
+  settings: UstawieniaPodatkowe; save: PurchaseSave; token: string; userName: string;
 }) {
   const [draft,setDraft] = useState<PurchaseDraft | null>(null);
   const [notice,setNotice] = useState("");
@@ -29,11 +30,11 @@ export function CompanyPurchaseBook({ month, data, settings, save, token, userNa
   const [limit,setLimit] = useState(8);
   const locked = !!data.zamkniety?.locked;
   const period = "2026-" + String(month).padStart(2,"0");
-  const rows = [...data.inneKoszty].sort((a,b)=> Number(b.kategoria==="leasing") - Number(a.kategoria==="leasing") || (b.data||"").localeCompare(a.data||""));
+  const rows = companyPurchaseList(month, data, months, settings, bookedMonthly);
   const ledger = zbierzPozycjeMiesiaca(data,settings,month);
   const shares = allocateShares(ledger);
   const byId = new Map(ledger.filter(p=>p.zrodlo !== "tankowanie").map(p=>[p.id,shares.get(p)]));
-  const totals = rows.map(r=>rozbijWpis(r,settings));
+  const totals = rows.map(r=>r.gross);
   const legacyDue = obliczLeasingLegacy(data);
   function open(d: PurchaseDraft) {
     setProblem(""); setNotice("");
@@ -43,9 +44,10 @@ export function CompanyPurchaseBook({ month, data, settings, save, token, userNa
       setDraft({ ...d, initial: { ...row, amountMode:"brutto", koszt:brutto, netAmount:undefined, vatAmount:undefined } });
     } else setDraft(d);
   }
-  function create(lease=false,convert=false) {
+  function create(lease=false, monthlyName?: string) {
+    const convert = monthlyName !== undefined;
     const today = toISODate(new Date());
-    open({ initial: { id:crypto.randomUUID(), nazwa:lease ? "Leasing "+period : "", data:lease ? (convert ? data.leasingPaymentDate ?? "" : "") : (today.startsWith(period)?today:""),
+    open({ initial: { id:crypto.randomUUID(), nazwa:monthlyName ?? (lease ? "Leasing "+period : ""), data:lease ? (convert ? data.leasingPaymentDate ?? "" : "") : (today.startsWith(period)?today:""),
       koszt:convert?legacyDue:0, companyExpense:true, kategoria:"inne", paidBy:convert ? "Firma" : settings.defaultPayer ?? "Firma", documentStatus:"faktura", hasInvoice:true, amountMode:"brutto",
       ...(lease ? {...domyslnyVatKategorii("leasing",settings),kategoria:"leasing",kategoriaZrodlo:"manual",leasingMonth:period} : {}) }, ...(convert ? {replaceLegacy:data.leasing, originalLegacyDate:data.leasingPaymentDate} : {}) });
   }
@@ -81,31 +83,43 @@ export function CompanyPurchaseBook({ month, data, settings, save, token, userNa
   return <Card>
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-bold">Zakupy i leasing</h2><span className="text-xs text-dim">{POLSKIE_MIESIACE[month]} 2026</span></div>
     {locked && <p className="mb-3 text-sm text-amber-brand">Miesiąc zamknięty. Wpisy są do podglądu.</p>}
-    {draft ? <CompanyPurchaseEditor key={draft.initial.id} draft={draft} month={month} settings={settings} otherLeaseMonths={rows.filter(r=>r.id!==draft.initial.id && r.kategoria==="leasing").map(r=>r.leasingMonth ?? r.data?.slice(0,7))} save={commit} locked={locked} close={()=>setDraft(null)}/> : <>
-      {(legacyDue > 0 || (data.leasing === 0 && data.leasingPaymentDate !== undefined)) && <MonthlyLeaseRow amount={data.leasing} paymentDate={data.leasingPaymentDate}
-        period={POLSKIE_MIESIACE[month]+" 2026"} locked={locked || busy} onEdit={()=>create(true,true)}
-        onClear={()=>void outside({kind:"legacy",original:data.leasing,originalDate:data.leasingPaymentDate,amount:0,paymentDate:data.leasingPaymentDate ?? ""})}/>}
+    {draft ? <CompanyPurchaseEditor key={draft.initial.id} draft={draft} month={month} settings={settings} otherLeaseMonths={data.inneKoszty.filter(r=>r.id!==draft.initial.id && r.kategoria==="leasing").map(r=>r.leasingMonth ?? r.data?.slice(0,7))} save={commit} locked={locked} close={()=>setDraft(null)}/> : <>
       {!locked && <div className="grid grid-cols-2 gap-2">
         <button type="button" disabled={busy} onClick={()=>create()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-amber-brand px-2 text-sm font-bold text-amber-ink"><IconPlus size={16}/>Dodaj koszt</button>
-        <button type="button" disabled={busy} onClick={()=>create(true)} className="min-h-11 rounded-md border border-line px-2 text-sm font-semibold">{legacyDue > 0 || rows.some(r=>r.kategoria==="leasing") ? "Dodaj osobną ratę" : "Dodaj leasing"}</button>
+        <button type="button" disabled={busy} onClick={()=>create(true)} className="min-h-11 rounded-md border border-line px-2 text-sm font-semibold">{legacyDue > 0 || data.inneKoszty.some(r=>r.kategoria==="leasing") ? "Dodaj osobną ratę" : "Dodaj leasing"}</button>
       </div>}
       {!locked && <SkanParagonu typ="inne" ustawienia={settings} disabled={busy} onCompanyScan={reviewScan}/>}
       {notice && <p role="status" className="mt-3 text-sm text-green-300">{notice}</p>}
       {problem && <p role="alert" className="mt-3 text-sm text-red-300">{problem}</p>}
       <h3 className="mt-5 border-b border-line pb-2 text-sm font-bold">Zapisane zakupy i pozycje leasingu ({rows.length})</h3>
       {!rows.length && <p className="py-4 text-sm text-dim">Brak wpisów za ten miesiąc.</p>}
-      <ul className="divide-y divide-line">{rows.slice(0,limit).map(r=>{
-        const values = rozbijWpis(r,settings), share = byId.get(r.id);
-        const action = locked ? "Szczegóły" : r.kategoria === "leasing" ? "Edytuj ratę" : "Edytuj koszt";
-        return <li key={r.id} className="py-1">
+      <ul aria-label="Zakupy i leasing miesiąca" className="divide-y divide-line">{rows.slice(0,limit).map(row=>{
+        const entry = row.kind === "document" ? row.entry : undefined;
+        const isLease = !entry || entry.kategoria === "leasing";
+        const amount = row.kind === "monthly" ? row.amount : row.gross.brutto;
+        const action = locked ? "Szczegóły" : isLease ? "Edytuj ratę" : "Edytuj koszt";
+        const share = entry && byId.get(entry.id);
+        const info = row.kind === "monthly"
+          ? row.amount === 0 ? "Rata wyzerowana" : bookedMonthly === 0 ? "Planowana · poza sumą kosztów" : "Leasing · bez rozbicia VAT"
+          : expensePurpose(row.entry) === "investment" ? "Inwestycja" : isLease ? "Leasing" : "Zakup";
+        function remove() {
+          if (entry) {
+            if (window.confirm("Usunąć koszt „"+row.name+"” na "+formatZl(amount)+"?")) void outside({kind:"remove",original:entry});
+          } else if (window.confirm("Wyzerować tę ratę w rozliczeniu miesiąca?")) {
+            void outside({kind:"legacy",original:data.leasing,originalDate:data.leasingPaymentDate,amount:0,paymentDate:data.leasingPaymentDate ?? ""});
+          }
+        }
+        return <li key={entry ? "doc-"+entry.id : "monthly"} className="py-1">
           <div className="flex items-center gap-1">
-            <button type="button" disabled={busy} onClick={()=>open({initial:r,original:r})} aria-label={action+": "+(r.nazwa||"Koszt bez nazwy")} className="grid min-h-12 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 py-2 text-left">
-              <span className="min-w-0"><span className="block break-words text-sm font-semibold">{r.nazwa||"Koszt bez nazwy"}</span>
-                <span className="text-xs text-dim">{r.data?r.data.split("-").reverse().join("."):"Brak daty"} · {expensePurpose(r)==="investment"?"Inwestycja":r.kategoria==="leasing"?"Leasing":"Zakup"}</span></span>
-              <span className="shrink-0 text-sm font-bold tabular-nums">{formatZl(values.brutto)}</span>{!locked ? <span className="text-xs font-bold text-amber-brand">{action}</span> : <IconChevronDown size={14}/>}</button>
-            {!locked && <button type="button" disabled={busy} title="Usuń koszt" aria-label={"Usuń koszt: "+r.nazwa} className="min-h-11 px-2 text-dim hover:text-red-300" onClick={()=>{if(window.confirm("Usunąć koszt „"+r.nazwa+"” na "+formatZl(values.brutto)+"?"))void outside({kind:"remove",original:r});}}><IconTrash size={15}/></button>}
+            <button type="button" disabled={busy || (locked && !entry)} onClick={()=>entry
+              ? open({initial:entry.nazwa ? {...entry,nazwa:row.name} : entry,original:entry}) : create(true,row.name)}
+              aria-label={action+": "+row.name} className="grid min-h-12 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 py-2 text-left">
+              <span className="min-w-0"><span className="block break-words text-sm font-semibold">{row.name}</span>
+                <span className="text-xs text-dim">{row.date?row.date.split("-").reverse().join("."):"Brak daty"} · {info}</span></span>
+              <span className="shrink-0 text-sm font-bold tabular-nums">{formatZl(amount)}</span>{!locked ? <span className="text-xs font-bold text-amber-brand">{action}</span> : entry && <IconChevronDown size={14}/>}</button>
+            {!locked && (entry || amount > 0) && <button type="button" disabled={busy} title={entry?"Usuń koszt":"Wyzeruj ratę"} aria-label={(entry?"Usuń koszt: ":"Wyzeruj ratę: ")+row.name} className="min-h-11 px-2 text-dim hover:text-red-300" onClick={remove}><IconTrash size={15}/></button>}
           </div>
-          {share && (r.paidBy==="Artur" || r.paidBy==="Damian") && <p className="pb-1 text-xs text-dim">Udział {r.paidBy==="Artur"?"Damiana: "+formatZl(share.damian):"Artura: "+formatZl(share.artur)}</p>}
+          {share && entry && (entry.paidBy==="Artur" || entry.paidBy==="Damian") && <p className="pb-1 text-xs text-dim">Udział {entry.paidBy==="Artur"?"Damiana: "+formatZl(share.damian):"Artura: "+formatZl(share.artur)}</p>}
         </li>;
       })}</ul>
       {rows.length>limit && <button type="button" className="min-h-11 text-sm text-amber-brand" onClick={()=>setLimit(n=>n+8)}>Pokaż kolejne wpisy</button>}

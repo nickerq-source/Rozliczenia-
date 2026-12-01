@@ -19,7 +19,7 @@ export function CompanyCosts(props: ComponentProps<typeof KosztyTab> & { savePur
         <button key={id} aria-pressed={view === id} onClick={() => setView(id)} className={"min-h-11 rounded-md px-1 text-xs font-bold " + (view === id ? "bg-amber-brand text-amber-ink" : "text-dim")}>{label}</button>)}
     </nav>
     {view === "zakupy" && <CompanyPurchaseBook key={props.miesiac} month={props.miesiac} data={props.dane}
-      settings={props.ustawienia} save={props.savePurchase} token={props.token} userName={props.userName}/>}
+      months={props.wszystkieMiesiace} bookedMonthly={total.leasingLegacy} settings={props.ustawienia} save={props.savePurchase} token={props.token} userName={props.userName}/>}
     {view === "suma" && <section className="bg-surface px-4 py-2" aria-label="Zbiorcze koszty firmy">
       <h2 className="pt-2 text-sm font-bold">Na co poszły pieniądze?</h2>
       <dl className="border-b border-line py-2 text-sm">

@@ -1,5 +1,7 @@
 # Zakupy i leasing
 
+W każdym miesiącu rata jest na liście „Zapisane zakupy i pozycje leasingu”. Numer wynika z numerowanej raty tej samej umowy (np. sierpień: 5., wrzesień: 6.). „Edytuj ratę” zmienia ten wpis, nie dodaje drugiego. Wpłata początkowa, inne umowy i ubezpieczenie nie dostają numeru tej raty. Starsza rata bez rozbicia VAT nie odlicza VAT przed zapisem danych z faktury; planowana rata w nieaktywnym miesiącu nie zwiększa sumy.
+
 Menu główne → Koszty → Zakupy. Nowy zakup jest kosztem firmy, niezależnie od płatnika. Edycja starszego zakupu zachowuje jego przypisanie. Przepisanie dawnej miesięcznej raty zastępuje ją dokumentem, zamiast dodawać drugi koszt.
 
 **Edycja kosztu:** w miesiącu zakupu wybierz przy istniejącym wpisie „Edytuj koszt”, popraw kwotę lub datę z dokumentu i wybierz „Zapisz zmiany”. Na przykład w grudniu możesz poprawić sierpień: wpis, VAT i koszt do podatku dochodowego pozostają w sierpniu. Sam dzień wykonania poprawki nie jest datą zakupu. Starszy wpis bez daty można poprawić kwotowo bez dopisywania fikcyjnej daty.
