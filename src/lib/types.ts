@@ -355,6 +355,7 @@ export interface FuelVehicleConfig {
 }
 
 export interface WpisInnegoKosztu extends KosztVatInfo {
+  spendingPurpose?: "operating" | "investment";
   companyExpense?: true; // Explicitly unassigned; old unmarked purchases retain their original attribution.
   id: string;
   data: string;

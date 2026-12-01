@@ -1,5 +1,6 @@
-import type { PodatkiMiesiaca } from "./tax";
-import type { MiesiącId, WynikMiesiaca } from "./types";
+import { getUstawienia, type PodatkiMiesiaca } from "./tax";
+import type { MiesiącId, WorkspaceData, WynikMiesiaca } from "./types";
+import { investmentStatement, investmentLabels, monthInvestments } from "./investments";
 import { POLSKIE_MIESIACE } from "./dates";
 import { sumMoney } from "./invoice-settlement";
 
@@ -20,13 +21,14 @@ function sumPeriod(rows: PodatkiMiesiaca[]) {
   };
 }
 
-export function companyPeriod(year: PodatkiMiesiaca[], through: MiesiącId) {
+export function companyPeriod(year: PodatkiMiesiaca[], through: MiesiącId, data: WorkspaceData) {
   const months = year.filter(r => r.miesiac <= through);
   const future = year.filter(r => r.miesiac > through);
   const totals = sumPeriod(months);
   const forecast = sumPeriod(future);
   const label = through === 6 ? "Czerwiec 2026" : `Czerwiec – ${POLSKIE_MIESIACE[through]} 2026`;
-  return { through, label, months, future, totals, forecast,
+  const items = months.flatMap(({ miesiac }) => monthInvestments(miesiac, data.miesiace[miesiac]?.inneKoszty ?? [], getUstawienia(data, miesiac)));
+  return { through, label, months, future, totals, forecast, investments: investmentStatement(totals.finalCash, items),
     projectedYearCash: sumMoney([totals.finalCash, forecast.finalCash]) };
 }
 
@@ -38,6 +40,8 @@ export function cumulativeStatementRows(period: CompanyPeriod): [string, number]
     [`${prefix}: podatek dochodowy`, period.totals.incomeTax],
     [`${prefix}: podatki i składki`, period.totals.liabilities],
     [`${prefix}: wynik po kosztach i podatkach`, period.totals.finalCash],
+    [`${prefix}: ${investmentLabels.before}`, period.investments.before],
+    [`${prefix}: ${investmentLabels.invested}`, period.investments.invested],
   ];
 }
 

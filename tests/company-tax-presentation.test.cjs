@@ -18,7 +18,7 @@ const { formatZl, obliczWynikMiesiaca } = load("../src/lib/business-logic");
 const data = { ...previewFixture, podatkiOplacone: { 11: { oplacono: true } }, ownerTransfers: {
   11: [{ id: "partial", cents: 12345, date: "2026-11-28", recorded: { at: "2026-11-28", by: "Test" } }],
 } };
-const period = companyPeriod(podatkiRoku(data), 11);
+const period = companyPeriod(podatkiRoku(data), 11, data);
 const tax = period.months.at(-1);
 const accrued = companyTaxLiabilities(tax);
 const noWrite = () => assert.fail("A presentation render must not write");
@@ -65,13 +65,13 @@ test("admin summary labels company month, cumulative result and individual payro
   const props = { miesiac: 11, dane: data.miesiace[11], months: data.miesiace, token: "test",
     userName: "Test", isAdmin: true, podatki: tax, period, ustawienia: getUstawienia(data, 11) };
   const company = render(PodsumowanieTab, { ...props, scope: "company" });
-  assert.match(company, /Wynik transportu po kosztach i podatkach Szacunek z faktur/);
+  assert.ok(company.includes("Wynik po inwestycjach " + money(tax.cashflowPoPodatkach)));
   assert.ok(company.includes("Wynik transportu po kosztach i podatkach narastająco · " + period.label + " " + money(period.totals.finalCash)));
   assert.ok(company.includes("Podatki transportu · Listopad 2026"));
   assert.doesNotMatch(company, /Wypłata Żeni · Listopad/);
   const payroll = render(PodsumowanieTab, { ...props, scope: "payroll" });
   assert.match(payroll, /Wypłata Żeni · Listopad 2026/);
-  assert.doesNotMatch(payroll, /Wynik transportu po kosztach i podatkach/);
+  assert.doesNotMatch(payroll, /Wynik transportu po kosztach i podatkach|Wynik po inwestycjach|przed inwestycjami/);
 });
 
 test("monthly explanations show both drivers' payouts, contract costs and charges, not the owner transfer", t => {

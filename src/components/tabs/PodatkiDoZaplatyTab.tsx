@@ -77,7 +77,7 @@ export function PodatkiDoZaplatyTab({
         <strong>{entry.closed.rozliczenie ? formatZl(companyTaxLiabilities(entry.closed.rozliczenie.tax)) : "Brak historycznej kwoty"}</strong>
       </li>)}</ul>
     </details>}
-    {!legacy ? <TransportTaxPanel key={miesiac} tax={wybrany} result={wynik} entries={data.ownerTransfers?.[miesiac]}
+    {!legacy ? <TransportTaxPanel key={miesiac} tax={wybrany} result={wynik} investments={period.investments.items.filter(item => item.month === miesiac)} entries={data.ownerTransfers?.[miesiac]}
       busy={busy} save={saveTransfer} legacyPaid={!!data.podatkiOplacone?.[miesiac]?.oplacono} /> : <>
     <CompanyTaxSummary tax={wybrany} result={wynik} />
     <Card>

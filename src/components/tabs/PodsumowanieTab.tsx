@@ -41,6 +41,8 @@ import { cn } from "@/lib/utils";
 import { companyTaxLiabilities, cumulativeStatementRows, type CompanyPeriod } from "@/lib/company-settlement";
 import { sumMoney } from "@/lib/invoice-settlement";
 import { purchaseDocumentInfo } from "@/lib/purchase-amounts";
+import { investmentLabels, investmentStatement, monthInvestments } from "@/lib/investments";
+import { InvestmentStatement } from "../admin/InvestmentStatement";
 
 function Row({
   icon,
@@ -125,7 +127,7 @@ export function PodsumowanieTab({
   months,
 }: PodsumowanieProps) {
   const wynik = useMemo(() => obliczWynikMiesiaca(miesiac, dane, ustawienia, months), [miesiac, dane, ustawienia, months]);
-  const zyskDodatni = wynik.zysk >= 0;
+  const investments = investmentStatement(podatki?.cashflowPoPodatkach ?? wynik.zysk, monthInvestments(miesiac, dane.inneKoszty ?? [], ustawienia));
   const taxFreeAmountForModule = ustawienia
     ? efektywnaKwotaWolna(ustawienia)
     : 0;
@@ -319,7 +321,7 @@ export function PodsumowanieTab({
     ["Przychód brutto", wynik.przychod],
     ["Wypłaty kierowców razem", sumMoney([wynik.wynagrodzenieDoWyplaty, wynik.rafal.payout])],
     ["Paliwo brutto", wynik.paliwo], ["Inne koszty brutto", wynik.inne], ["Leasing brutto", wynik.leasing],
-    ["Razem koszty operacyjne", wynik.kosztyOperacyjne],
+    ["Wydatki razem (z inwestycjami)", wynik.kosztyOperacyjne],
     ["Wynik gotówkowy przed podatkami", wynik.zysk],
     ["Koszty uznane do podatku dochodowego", sumMoney(kosztyEksport.map(k => k.kosztPodatkowy))],
     ["VAT do zapłaty", Math.max(0, podatki?.vatDoZaplaty ?? 0)],
@@ -331,7 +333,8 @@ export function PodsumowanieTab({
     ["Pozostałe składki ZUS pracownika (Żenia)", wynik.pozostaleSkladkiZusPracownika],
     ["Rafał · zobowiązania z umowy", wynik.rafal.charges],
     ["Razem podatki i zobowiązania", podatki ? companyTaxLiabilities(podatki) : 0],
-    [podatki ? "Wynik transportu po kosztach i podatkach" : "Wynik transportu przed podatkami", podatki?.cashflowPoPodatkach ?? wynik.zysk],
+    ...(podatki ? [[investmentLabels.before, investments.before], [investmentLabels.invested, investments.invested],
+      [investmentLabels.after, investments.after]] as [string, number][] : [["Wynik transportu przed podatkami", wynik.zysk] as [string, number]]),
     ["Koszty bez dokumentów", sumMoney(kosztyBezDokumentu.map(k => k.kwotaBrutto))],
     ...(period ? cumulativeStatementRows(period) : []),
   ];
@@ -494,6 +497,7 @@ export function PodsumowanieTab({
         <h2 className="text-lg font-bold text-white mb-4">
           Rozliczenie transportu · {POLSKIE_MIESIACE[miesiac]} 2026
         </h2>
+        {isAdmin && podatki && <InvestmentStatement statement={investments} />}
 
         {/* PRZYCHÓD */}
         <div className="mb-3">
@@ -540,32 +544,13 @@ export function PodsumowanieTab({
           <Row icon={<IconGasStation size={18} />} label="Paliwo" value={wynik.paliwo} />
           <Row icon={<IconPackage size={18} />} label="Inne koszty" value={wynik.inne} />
           <Row icon={<IconCar size={18} />} label="Leasing" value={wynik.leasing} />
-          <Row icon={<IconMoneybag size={18} />} label="Razem koszty operacyjne" value={wynik.kosztyOperacyjne} />
+          <Row icon={<IconMoneybag size={18} />} label="Wydatki razem (z inwestycjami)" value={wynik.kosztyOperacyjne} />
           <p className="mt-1 text-[10px] leading-relaxed text-dim/70">
             VAT jest liczony wyłącznie z dokumentów i zgodnie z ustawionym prawem do odliczenia.
           </p>
         </div>
 
-        {/* Wynik gotówkowy przed podatkami */}
-        <div
-          className="flex items-center gap-3 rounded-2xl px-4 py-4"
-          style={{ background: zyskDodatni ? "var(--green-bg)" : "var(--red-bg)" }}
-        >
-          <span className={zyskDodatni ? "text-green-400" : "text-red-400"}>
-            <IconMoneybag size={26} />
-          </span>
-          <span className="text-sm font-bold text-white uppercase tracking-wide flex-1">
-            Wynik transportu przed podatkami
-          </span>
-          <span
-            className={cn(
-              "tabular-nums text-[28px] font-extrabold leading-none",
-              zyskDodatni ? "text-green-300" : "text-red-300"
-            )}
-          >
-            {formatZl(wynik.zysk)}
-          </span>
-        </div>
+        <Row icon={<IconMoneybag size={18} />} label="Wynik przed podatkami (po inwestycjach)" value={wynik.zysk} />
       </Card>
 
       {/* Kasa na koniec miesiąca */}
@@ -574,31 +559,8 @@ export function PodsumowanieTab({
           <div className="flex items-center gap-2 mb-3">
             <IconMoneybag size={18} className="text-amber-brand" />
             <h3 className="text-sm font-bold uppercase tracking-wider text-dim">
-              Wynik miesiąca · {POLSKIE_MIESIACE[miesiac]} 2026
+              Podatki i wynik narastająco · {POLSKIE_MIESIACE[miesiac]} 2026
             </h3>
-          </div>
-          <div
-            className={cn(
-              "rounded-xl border p-3",
-              podatki.cashflowPoPodatkach >= 0
-                ? "border-green-500/35 bg-green-soft"
-                : "border-red-500/35 bg-red-soft"
-            )}
-          >
-            <p className="text-xs font-extrabold uppercase tracking-wide text-white">
-              Wynik transportu po kosztach i podatkach
-            </p>
-            <p className="mt-1 text-[10px] leading-relaxed text-dim">
-              Szacunek z faktur ujętych w rozliczeniu, po wypłatach obu kierowców, kosztach, podatkach i składkach. To nie jest saldo konta.
-            </p>
-            <p
-              className={cn(
-                "mt-2 tabular-nums text-[28px] font-extrabold leading-none",
-                podatki.cashflowPoPodatkach >= 0 ? "text-green-300" : "text-red-300"
-              )}
-            >
-              {formatZl(podatki.cashflowPoPodatkach)}
-            </p>
           </div>
           {period && <dl className="mt-3 border-y border-line py-2">
             <dt className="text-xs text-dim">Wynik transportu po kosztach i podatkach narastająco · {period.label}</dt>

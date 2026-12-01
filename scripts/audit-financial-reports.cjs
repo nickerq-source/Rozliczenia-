@@ -74,7 +74,7 @@ async function main() {
     nov.tankowanie = [{ ...cost, id: "fuel", koszt: 100, litry: 20, status: "approved", driverId: "rafal" }];
     nov.inneKoszty = [{ ...cost, id: "service", koszt: 1000, nazwa: "Serwis" },
       { ...cost, id: "private", koszt: 100, nazwa: "Bez odliczenia", hasInvoice: false },
-      { ...cost, id: "lease", koszt: 200, nazwa: "Rata", kategoria: "leasing" }];
+      { ...cost, id: "lease", spendingPurpose: "investment", koszt: 200, nazwa: "Rata", kategoria: "leasing" }];
     await page.goto("http://audit.invalid/admin?miesiac=11");
     await page.getByRole("button", { name: "Menu główne", exact: true }).first().click();
     const readAmount = async (label) => {
@@ -95,11 +95,13 @@ async function main() {
       ["Paliwo brutto", "Paliwo", "Paliwo", 123],
       ["Inne koszty brutto", "Inne koszty", "Inne koszty", 1353],
       ["Leasing brutto", "Leasing", "Leasing razem (brutto)", 246],
-      ["Razem koszty operacyjne", "Razem koszty operacyjne", "Razem koszty operacyjne", 8998.73],
-      ["Wynik gotówkowy przed podatkami", "Wynik transportu przed podatkami", "Wynik transportu przed podatkami", 15601.27],
+      ["Wydatki razem (z inwestycjami)", "Wydatki razem (z inwestycjami)", "Wydatki razem (z inwestycjami)", 8998.73],
+      ["Wynik gotówkowy przed podatkami", "Wynik przed podatkami (po inwestycjach)", "Wynik przed podatkami (po inwestycjach)", 15601.27],
       ["VAT do zapłaty", "Odłożyć na VAT", "VAT do zapłaty w okresie", 4301],
       ["Podatek dochodowy", "Odłożyć na podatek dochodowy", "Podatek dochodowy do zapłaty łącznie", 1351.49],
-      ["Wynik transportu po kosztach i podatkach", "Wynik transportu po kosztach i podatkach", "Wynik transportu po kosztach i podatkach", 8935.16],
+      ["Wynik transportu po podatkach, przed inwestycjami", "Wynik transportu po podatkach, przed inwestycjami", "Wynik transportu po podatkach, przed inwestycjami", 9181.16],
+      ["Inwestycje brutto (po korektach)", "Inwestycje brutto (po korektach)", "Inwestycje brutto (po korektach)", 246],
+      ["Wynik po inwestycjach", "Wynik po inwestycjach", "Wynik po inwestycjach", 8935.16],
     ];
     for (const [, label,, expected] of checks) assert.equal(await readAmount(label), expected, "Podsumowanie: " + label);
     const downloaded = page.waitForEvent("download");
@@ -161,20 +163,20 @@ async function main() {
     for (const [key,, annualLabel] of checks) {
       assert.equal(Math.round(await readAmount(annualLabel) * 100), annualCents.get(key), "Suma miesięcy: " + key);
     }
-    console.log("Lipiec + listopad: raport zgodny z sumą eksportów dla 10 pozycji, 2300 zł VAT przeniesione.");
+    console.log("Lipiec + listopad: raport zgodny z sumą eksportów dla sprawdzonych pozycji, 2300 zł VAT przeniesione.");
 
     data.miesiace = { 6: { ...domyslneDaneMiesiaca(6), leasing: 0, podatekDochodowyStawkaMiesieczna: 0,
       faktury: [{ id: "june-test", label: "Faktura 1", kwota: 10000, amountMode: "netto" }] } };
     await page.goto("http://audit.invalid/admin?miesiac=7");
     await page.getByRole("button", { name: "Menu główne", exact: true }).first().click();
     assert.equal(await readAmount("Odłożyć na podatek dochodowy"), 1200);
-    assert.equal(await readAmount("Wynik transportu po kosztach i podatkach"), -1200);
+    assert.equal(await readAmount("Wynik po inwestycjach"), -1200);
     assert.equal(await readAmount("Wynik transportu po kosztach i podatkach narastająco · Czerwiec – Lipiec 2026"), 7900);
     const adjustmentDownload = page.waitForEvent("download");
     await page.getByRole("button", { name: "CSV", exact: true }).click();
     const adjustment = readTotals(fs.readFileSync(await (await adjustmentDownload).path(), "utf8"));
     assert.equal(adjustment.get("Podatek dochodowy"), 1200);
-    assert.equal(adjustment.get("Wynik transportu po kosztach i podatkach"), -1200);
+    assert.equal(adjustment.get("Wynik po inwestycjach"), -1200);
     const prefix = "Narastająco (Czerwiec – Lipiec 2026): ";
     assert.equal(adjustment.get(prefix + "wynik po kosztach i podatkach"), 7900);
     await checkExcelAndPrint(adjustment);
@@ -182,7 +184,7 @@ async function main() {
     await tabs.getByRole("button", { name: "Raport", exact: true }).click();
     assert.equal(await readAmount("Podatek dochodowy do zapłaty łącznie"), adjustment.get(prefix + "podatek dochodowy"));
     assert.equal(await readAmount("RAZEM PODATKI I SKŁADKI ZA OKRES"), adjustment.get(prefix + "podatki i składki"));
-    assert.equal(await readAmount("Wynik transportu po kosztach i podatkach"), 7900);
+    assert.equal(await readAmount("Wynik po inwestycjach"), 7900);
     await tabs.getByRole("button", { name: "Podatki", exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     const amountIn = async id => Number((await page.getByTestId(id).innerText()).replace(/\s|zł/g, "").replace(",", "."));
@@ -193,7 +195,7 @@ async function main() {
     await page.getByRole("button", { name: "Zapisz przelew" }).click();
     await page.getByRole("status").filter({ hasText: "Przelew zapisany." }).waitFor();
     assert.equal(await amountIn("owner-remaining"), 849.73);
-    assert.equal(await amountIn("transport-final"), adjustment.get("Wynik transportu po kosztach i podatkach"));
+    assert.equal(await amountIn("transport-final"), adjustment.get("Wynik po inwestycjach"));
     await page.clock.setFixedTime(new Date("2026-11-18T12:00:00Z"));
     const tick = page.getByRole("checkbox", { name: "Przelano z Alior Banku na Nest Bank" });
     await tick.click();

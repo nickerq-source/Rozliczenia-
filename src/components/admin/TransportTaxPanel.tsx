@@ -9,6 +9,8 @@ import { parseTransferCents, transferBalance, transferDate, type OwnerTransferCo
 import type { PodatkiMiesiaca } from "@/lib/tax";
 import type { OwnerTransfer, WynikMiesiaca } from "@/lib/types";
 import { IconPlus, IconReceipt } from "../ui/icons";
+import { investmentStatement, type InvestmentItem } from "@/lib/investments";
+import { InvestmentStatement } from "./InvestmentStatement";
 
 function Row({ label, amount, strong = false }: { label: ReactNode; amount: number; strong?: boolean }) {
   return <div className={`grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-1.5 text-sm ${strong ? "font-bold" : ""}`}>
@@ -16,7 +18,8 @@ function Row({ label, amount, strong = false }: { label: ReactNode; amount: numb
   </div>;
 }
 
-export function TransportTaxPanel({ tax, result, entries = [], busy, save, legacyPaid }: {
+export function TransportTaxPanel({ tax, result, investments, entries = [], busy, save, legacyPaid }: {
+  investments: InvestmentItem[];
   tax: PodatkiMiesiaca; result: WynikMiesiaca; entries?: OwnerTransfer[]; busy: boolean; legacyPaid: boolean;
   save: (command: OwnerTransferCommand) => Promise<boolean>;
 }) {
@@ -31,6 +34,7 @@ export function TransportTaxPanel({ tax, result, entries = [], busy, save, legac
   const last = entries.slice().reverse().find(entry => !entry.reversed);
   const undo = settled && last?.source === "alior_nest_checkbox" && last.cents > Math.round(b.excess * 100) ? last : undefined;
   const costs = sumMoney([t.driverPayouts, t.purchaseCosts]);
+  const statement = investmentStatement(t.finalCash, investments);
 
   return <section aria-label="Rozliczenie działu transportu" className="overflow-hidden rounded-lg border border-line bg-surface">
     <header className="flex items-center gap-3 border-b border-line px-4 py-3">
@@ -93,13 +97,10 @@ export function TransportTaxPanel({ tax, result, entries = [], busy, save, legac
       <dl>
         <Row label="Sprzedaż transportu bez VAT" amount={tax.sprzedazNetto} />
         <Row label="Faktury brutto (razem z VAT)" amount={t.revenueGross} strong />
-        <Row label="− Wypłaty kierowców i zakupy brutto" amount={costs} />
+        <Row label="− Wypłaty kierowców i bieżące zakupy brutto" amount={sumMoney([costs, -statement.invested])} />
         <Row label="− Podatki i składki naliczone za miesiąc" amount={t.taxLiabilities} />
-        <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2 border-t border-line py-3 font-bold">
-          <dt>{t.finalCash < 0 ? "Niedobór po kosztach i podatkach" : "Zostaje po kosztach i podatkach"}</dt>
-          <dd data-testid="transport-final" className={`text-xl tabular-nums ${t.finalCash < 0 ? "text-red-300" : "text-green-300"}`}>{formatZl(t.finalCash)}</dd>
-        </div>
       </dl>
+      <InvestmentStatement statement={statement} finalTestId="transport-final" />
       <details className="border-t border-line"><summary className="cursor-pointer py-3 text-sm font-semibold">Koszty i składniki przelewu</summary>
         <dl><Row label="Wypłata Żeni" amount={result.wynagrodzenieDoWyplaty} /><Row label="Wypłata Rafała" amount={tax.rafal.payout} />
           <Row label="Paliwo" amount={result.paliwo} /><Row label="Inne koszty" amount={result.inne} /><Row label="Leasing" amount={result.leasing} />

@@ -4,10 +4,13 @@ import { KosztyTab } from "../tabs/KosztyTab";
 import { formatZl, obliczWynikMiesiaca } from "@/lib/business-logic";
 import { companyPurchaseCosts, driverOperatingCosts } from "@/lib/driver-costs";
 import { DRIVER_NAMES } from "@/lib/admin-navigation";
+import { monthInvestments } from "@/lib/investments";
+import { sumMoney } from "@/lib/invoice-settlement";
 
 export function CompanyCosts(props: ComponentProps<typeof KosztyTab>) {
   const [view, setView] = useState<"zakupy" | "suma" | "rozliczenie">("zakupy");
   const total = obliczWynikMiesiaca(props.miesiac, props.dane, props.ustawienia, props.wszystkieMiesiace);
+  const investments = sumMoney(monthInvestments(props.miesiac, props.dane.inneKoszty ?? [], props.ustawienia).map(item => item.gross));
   return <>
     <h1 className="text-xl font-bold">Koszty firmy</h1>
     <nav aria-label="Widok kosztów" className="grid grid-cols-3 gap-1 rounded-lg bg-surface p-1">
@@ -16,6 +19,12 @@ export function CompanyCosts(props: ComponentProps<typeof KosztyTab>) {
     </nav>
     {view === "zakupy" && <fieldset disabled={!!props.dane.zamkniety?.locked}><KosztyTab key={props.miesiac} {...props} section="samochod" /></fieldset>}
     {view === "suma" && <section className="bg-surface px-4 py-2" aria-label="Zbiorcze koszty firmy">
+      <h2 className="pt-2 text-sm font-bold">Na co poszły pieniądze?</h2>
+      <dl className="border-b border-line py-2 text-sm">
+        <div className="flex flex-wrap justify-between gap-2 py-1"><dt>Bieżące wydatki, wypłaty i składki kierowców</dt><dd className="font-bold tabular-nums">{formatZl(sumMoney([total.kosztyOperacyjne, -investments]))}</dd></div>
+        <div className="flex flex-wrap justify-between gap-2 py-1"><dt>Inwestycje brutto</dt><dd className="font-bold tabular-nums">{formatZl(investments)}</dd></div>
+      </dl>
+      <h3 className="pt-4 text-xs font-bold uppercase text-dim">Te same wydatki według przypisania</h3>
       <div className="flex justify-between gap-4 border-b border-line py-3 text-sm"><span>Zakupy ogólnofirmowe</span><strong className="tabular-nums">{formatZl(companyPurchaseCosts(props.dane, props.ustawienia).total)}</strong></div>
       {(["zenia", "rafal"] as const).map(driver => {
         const costs = driverOperatingCosts(props.dane, total, driver, props.ustawienia, props.vehicles);

@@ -243,7 +243,7 @@ function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
   const daneMiesiaca = data.miesiace[aktywnyMiesiac] ?? domyslneDaneMiesiaca(aktywnyMiesiac);
   const ustawienia = getUstawienia(data, aktywnyMiesiac);
   const taxYear = useMemo(() => isAdmin ? podatkiRoku(data) : [], [data, isAdmin]);
-  const period = useMemo(() => companyPeriod(taxYear, aktywnyMiesiac), [taxYear, aktywnyMiesiac]);
+  const period = useMemo(() => companyPeriod(taxYear, aktywnyMiesiac, data), [taxYear, aktywnyMiesiac, data]);
   const podatki = period.months.at(-1);
   const monthLocked = !!daneMiesiaca.zamkniety?.locked;
   const closeChecklist = buildCloseChecklist(daneMiesiaca, aktywnyMiesiac);

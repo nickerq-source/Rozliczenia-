@@ -97,7 +97,7 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
         assert.equal(await listing.getByText('Wpłata początkowa', {exact:true}).locator('..').innerText().then(s => s.replace(/\s+/g,' ')), 'Wpłata początkowa 6150,00 zł');
         await listing.getByText('Kwota z pola miesięcznego', {exact:true}).waitFor();
         await page.getByText('Leasing razem (brutto)', {exact:true}).locator('..').getByText(formatZl(7350), {exact:true}).waitFor();
-        await page.getByText('Wynik transportu po kosztach i podatkach', {exact:true}).first().waitFor();
+        await page.getByText('Wynik po inwestycjach', {exact:true}).first().waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'report fits viewport');
         await page.screenshot({path:path.join(out, width+'-report-labels.png')});
         await page.getByRole('navigation', {name:'Działy firmy'}).getByRole('button',{name:'Zlecenia',exact:true}).click();
@@ -116,6 +116,18 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
         const lease = page.getByRole('group',{name:'Pozycja leasingu'});
         const note = lease.getByText(/Zapłacono z pieniędzy firmy/);
         await note.waitFor();
+        const taxBefore = podatkiMiesiaca(state, 11);
+        assert.ok(await lease.getByRole('radio', { name: 'Inwestycja', exact:true }).isChecked());
+        for (const [label, purpose] of [['Bieżący','operating'], ['Inwestycja','investment']]) {
+          const saved = page.waitForResponse(r => r.url().includes('/api/workspace/') && r.request().method()==='PUT' && r.ok());
+          await lease.getByText(label, {exact:true}).click();
+          await saved;
+          await page.reload();
+          await note.waitFor();
+          assert.ok(await lease.getByRole('radio', {name:label, exact:true}).isChecked());
+          assert.equal(state.miesiace[11].inneKoszty[0].spendingPurpose, purpose);
+          assert.deepEqual(podatkiMiesiaca(state, 11), taxBefore);
+        }
         assert.equal(await lease.getByRole('button',{name:/50\/50|wobec Firmy/}).count(),0);
         for (const [payer,other] of [['Damian','Artura'],['Artur','Damiana'],['Firma',null]]) {
           const persisted = page.waitForResponse(r => r.url().includes('/api/workspace/') && r.request().method()==='PUT' && r.ok());

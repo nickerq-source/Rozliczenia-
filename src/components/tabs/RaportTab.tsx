@@ -28,6 +28,8 @@ import {
 import { kosztyWgKategorii, getUstawienia } from "@/lib/tax";
 import type { CompanyPeriod } from "@/lib/company-settlement";
 import { CompanyForecast } from "../admin/CompanyForecast";
+import { InvestmentStatement } from "../admin/InvestmentStatement";
+import { investmentStatement } from "@/lib/investments";
 import { cn } from "@/lib/utils";
 import { Rozliczenie5050Panel } from "../Rozliczenie5050Panel";
 import { sumMoney } from "@/lib/invoice-settlement";
@@ -167,7 +169,7 @@ export function RaportTab({ data, period }: Props) {
         koszty: aktywny ? wynik.kosztyOperacyjne : 0,
         paliwo: wynik.paliwo,
         wynagrodzenie: wynik.wynagrodzenieDoWyplaty + wynik.rafal.payout,
-        zysk: aktywny ? wynik.zysk : 0,
+        zysk: investmentStatement(tax.cashflowPoPodatkach, period.investments.items.filter(item => item.month === m)).before,
       });
 
       // Ranking tygodni + suma km/kółek z importów PDF
@@ -203,9 +205,8 @@ export function RaportTab({ data, period }: Props) {
       paliwo, inne, leasing, leasingMiesieczny, zysk,
       aktywne, kmTotal, kolkaTotal, miesieczne, sortedDesc,
     };
-  }, [data, podatki]);
+  }, [data, podatki, period.investments.items]);
 
-  const zyskDodatni = podatkiSuma.cashflow >= 0;
   const wyswietlane = najlepszePierwsze
     ? raport.sortedDesc
     : [...raport.sortedDesc].reverse();
@@ -245,6 +246,7 @@ export function RaportTab({ data, period }: Props) {
           <IconChartBar size={20} className="text-amber-brand" />
           <h2 className="text-lg font-bold text-white">Raport · {period.label}</h2>
         </div>
+        <InvestmentStatement statement={period.investments} />
 
         <Row label="Przychód brutto łącznie (faktury)" value={raport.przychod} />
 
@@ -291,31 +293,11 @@ export function RaportTab({ data, period }: Props) {
           </details>
         )}
 
-        <Row label="Razem koszty operacyjne" value={sumMoney(raport.miesieczne.map(m => m.koszty))} />
-        <Row label="Wynik transportu przed podatkami" value={raport.zysk} />
+        <Row label="Wydatki razem (z inwestycjami)" value={sumMoney(raport.miesieczne.map(m => m.koszty))} />
+        <Row label="Wynik przed podatkami (po inwestycjach)" value={raport.zysk} />
         <Row label="− VAT do zapłaty" value={podatkiSuma.vatDoZaplaty} />
         <Row label="− Podatek dochodowy transportu" value={podatkiSuma.pit} />
         <Row label="− Rezerwa na zdrowotną właściciela" value={podatkiSuma.zdrowotna} />
-        <div
-          className="mt-4 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 rounded-2xl p-4 sm:grid-cols-[auto_1fr_auto]"
-          style={{ background: zyskDodatni ? "var(--green-bg)" : "var(--red-bg)" }}
-        >
-          <span className={zyskDodatni ? "text-green-400" : "text-red-400"}>
-            <IconMoneybag size={24} />
-          </span>
-          <span className="text-sm font-bold text-white uppercase tracking-wide flex-1">
-            Wynik transportu po kosztach i podatkach
-          </span>
-          <span
-            className={cn(
-              "col-start-2 tabular-nums text-2xl font-extrabold leading-none sm:col-start-auto",
-              zyskDodatni ? "text-green-300" : "text-red-300"
-            )}
-          >
-            {formatZl(podatkiSuma.cashflow)}
-          </span>
-        </div>
-        <p className="mt-2 text-xs text-dim">Szacunek z wystawionych faktur za wybrany okres, nie saldo konta. Podatki i składki kierowców są już w kosztach.</p>
       </Card>
       <CompanyForecast period={period} />
 
@@ -343,24 +325,24 @@ export function RaportTab({ data, period }: Props) {
           <div className="flex items-center gap-2 mb-3">
             <IconChartBar size={18} className="text-amber-brand" />
             <h3 className="text-sm font-bold uppercase tracking-wider text-dim">
-              Porównanie miesięcy przed podatkami transportu
+              Porównanie miesięcy po podatkach, przed inwestycjami
             </h3>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-xl bg-surface2 border border-line p-3">
               <p className="text-[11px] text-dim">Najlepszy miesiąc</p>
               <p className="text-sm font-bold text-white">{najlepszyMiesiac ? POLSKIE_MIESIACE[najlepszyMiesiac.m] : "—"}</p>
-              <p className="tabular-nums text-green-300">{formatZl(najlepszyMiesiac?.zysk ?? 0)}</p>
+              <p className="tabular-nums">{formatZl(najlepszyMiesiac?.zysk ?? 0)}</p>
             </div>
             <div className="rounded-xl bg-surface2 border border-line p-3">
               <p className="text-[11px] text-dim">Najsłabszy miesiąc</p>
               <p className="text-sm font-bold text-white">{najgorszyMiesiac ? POLSKIE_MIESIACE[najgorszyMiesiac.m] : "—"}</p>
-              <p className="tabular-nums text-red-300">{formatZl(najgorszyMiesiac?.zysk ?? 0)}</p>
+              <p className="tabular-nums">{formatZl(najgorszyMiesiac?.zysk ?? 0)}</p>
             </div>
           </div>
           <div className="mt-3 space-y-1 text-sm">
             <div className="flex justify-between">
-              <span className="text-dim">Średni wynik miesiąca przed podatkami</span>
+              <span className="text-dim">Średni wynik przed inwestycjami</span>
               <span className="tabular-nums text-ink">{formatZl(sredniZysk)}</span>
             </div>
             <div className="flex justify-between">

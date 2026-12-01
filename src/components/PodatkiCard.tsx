@@ -642,7 +642,7 @@ export function PodatkiCard({
           <Wiersz label="Inne koszty" value={wynik.inne} />
           <Wiersz label="Leasing" value={wynik.leasing} />
           <Wiersz label="Razem koszty zakupowe (brutto)" value={kosztyZakupowe} bold />
-          <Wiersz label="Razem koszty operacyjne" value={kosztyOperacyjne} bold />
+          <Wiersz label="Wydatki razem (z inwestycjami)" value={kosztyOperacyjne} bold />
 
           {/* VAT */}
           <p className="mb-1 mt-4 text-xs font-bold uppercase tracking-wider text-amber-brand">VAT</p>

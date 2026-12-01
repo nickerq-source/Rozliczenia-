@@ -75,6 +75,7 @@ import { currentDayReport } from "@/lib/day-confirmation";
 import type { Approval } from "@/lib/driver-approval";
 import { logChange } from "@/lib/audit";
 import { purchaseOwner } from "@/lib/driver-costs";
+import { expensePurpose } from "@/lib/investments";
 import { DRIVER_NAMES } from "@/lib/admin-navigation";
 import { SkanParagonu } from "../SkanParagonu";
 import { Rozliczenie5050Panel } from "../Rozliczenie5050Panel";
@@ -193,6 +194,7 @@ function formatDataISO(iso?: string): string {
 }
 
 const COMPANY_PAYMENT_NOTE = "Zapłacono z pieniędzy firmy. Artur i Damian nic sobie nie oddają za ten wydatek.";
+const PURPOSE_LABEL = { operating: "Bieżący", investment: "Inwestycja" } as const;
 
 
 function KosztySectionSwitch({
@@ -1702,10 +1704,37 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
   }
 
   function updateInny(id: string, patch: Partial<WpisInnegoKosztu>) {
-    onUpdate((prev) => ({
+    onUpdate((prev) => prev.zamkniety?.locked ? prev : ({
       ...prev,
       inneKoszty: prev.inneKoszty.map((k) => (k.id === id ? { ...k, ...patch } : k)),
     }));
+  }
+
+  function renderExpensePurpose(k: WpisInnegoKosztu) {
+    const current = expensePurpose(k);
+    return <fieldset disabled={!!dane.zamkniety?.locked} className="min-w-0 disabled:opacity-70">
+      <legend className="mb-1 text-xs font-semibold text-dim">Rodzaj wydatku</legend>
+      <div className="inline-grid max-w-full grid-cols-2 gap-1 rounded-lg border border-line bg-input p-1">
+        {(["operating", "investment"] as const).map(purpose => (
+          <label key={purpose} className="min-w-0">
+            <input type="radio" name={`spending-purpose-${k.id}`} value={purpose}
+              checked={purpose === current} className="peer sr-only"
+              onChange={() => {
+                if (driverProfile || dane.zamkniety?.locked || purpose === current) return;
+                updateInny(k.id, { spendingPurpose: purpose });
+                logChange({ workspaceId: token, userName, action: "koszt_rodzaj_zmieniony", entity: "cost", entityId: k.id,
+                  oldValue: { spendingPurpose: current }, newValue: { spendingPurpose: purpose },
+                  description: `Zmieniono rodzaj wydatku ${k.nazwa || "bez nazwy"}: ${PURPOSE_LABEL[current]} → ${PURPOSE_LABEL[purpose]}.`,
+                  url: `/admin?miesiac=${miesiac}&zakladka=koszty`,
+                });
+              }} />
+            <span className="flex min-h-11 cursor-pointer items-center justify-center rounded-md px-3 text-sm font-bold text-dim peer-checked:bg-amber-brand peer-checked:text-amber-ink peer-focus-visible:outline-2 peer-focus-visible:outline-amber-brand peer-disabled:cursor-default">
+              {PURPOSE_LABEL[purpose]}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>;
   }
 
   function renderPurchaseOwner(k: WpisInnegoKosztu) {
@@ -2758,6 +2787,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
               </div>
 
               {!driverProfile && renderPurchaseOwner(k)}
+              {!driverProfile && renderExpensePurpose(k)}
               {/* Kategoria + ostrzeżenia + zatwierdzanie AI */}
               <div className="grid grid-cols-1 gap-1.5">
                 <KategoriaBadge
@@ -2947,6 +2977,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                 </div>
 
                 {!driverProfile && renderPurchaseOwner(k)}
+                {!driverProfile && renderExpensePurpose(k)}
                 <textarea
                   value={k.opis ?? ""}
                   onChange={(e) => updateInny(k.id, { opis: e.target.value })}

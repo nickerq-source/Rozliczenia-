@@ -294,7 +294,8 @@ export function obliczWynikMiesiaca(
   // Pole `leasing` jest legacy i ma domyślne 2300 zł również w pustych,
   // przyszłych miesiącach. Nie traktujemy tej wartości jako poniesionego
   // kosztu na podstawie samej stałej umowy Rafała.
-  const leasing = miesiacAktywny ? obliczKosztLeasingu(daneM, ustawienia) : 0;
+  // Signed, documented lease entries also count in a month containing only a refund.
+  const leasing = obliczKosztLeasingu({ inneKoszty: daneM.inneKoszty, leasing: miesiacAktywny ? daneM.leasing : 0 }, ustawienia);
 
   // Stałe obciążenia pracownika są realnym miesięcznym kosztem firmy na
   // wierzchu wypłaty liczonej z kółek. Naliczamy je tylko w miesiącu z wypłatą.
