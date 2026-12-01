@@ -1,5 +1,6 @@
 import { isDeepStrictEqual as equal } from "node:util";
 import { preserveOwnerTransfers } from "./owner-transfers";
+import { validLeaveBook } from "./rafal-leave";
 import { finalizePeriodLocks } from "./closed-periods";
 import { domyslneDaneMiesiaca } from "./business-logic";
 import { invoiceImportError, recalculateInvoiceImport, savedInvoicePreview } from "./invoice-import";
@@ -96,6 +97,8 @@ function fuelIdCounts(data: WorkspaceData) {
 /** Called after the revision check. Both validation and fuel recalculation precede the same conditional write. */
 export function prepareWorkspaceSave(current: WorkspaceData, proposed: WorkspaceData, actor?: string): WorkspaceData {
   const candidate = preserveOwnerTransfers(current, { ...proposed, miesiace: { ...proposed.miesiace }, fleetHistory: current.fleetHistory });
+  if (candidate.rafalLeave === undefined && current.rafalLeave) candidate.rafalLeave = current.rafalLeave;
+  if (candidate.rafalLeave !== undefined && !validLeaveBook(candidate.rafalLeave)) throw new WorkspaceSaveError("Sprawdź wymiar urlopu, daty i kwoty w planie Rafała.");
   const closed: WorkspaceData["miesiace"] = {};
   // Settlement history is server-owned, including when an old client saves its month.
   for (const key of new Set([...Object.keys(current.miesiace), ...Object.keys(candidate.miesiace)])) {

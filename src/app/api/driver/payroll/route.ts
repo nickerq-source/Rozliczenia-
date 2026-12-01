@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getBoundSessionProfile } from "@/lib/driver-binding-server";
 import { getAdminSupabase } from "@/lib/supabase-admin";
 import { driverPayrollMonth } from "@/lib/driver-payroll";
+import { rafalLeaveView } from "@/lib/rafal-leave";
 import { MIESIACE_ZAKRESU } from "@/lib/dates";
 import type { WorkspaceData } from "@/lib/types";
 
@@ -36,5 +37,5 @@ export async function GET() {
   const wsData = ws.data as WorkspaceData;
   const driver = profile.driverOwner;
   const miesiace = MIESIACE_ZAKRESU.map(m => driverPayrollMonth(driver, profile.id, m, wsData));
-  return NextResponse.json({ driver, miesiace }, { headers: { "Cache-Control": "private, no-store" } });
+  return NextResponse.json({ driver, miesiace, ...(driver === "rafal" ? { leave: rafalLeaveView(wsData) } : {}) }, { headers: { "Cache-Control": "private, no-store" } });
 }

@@ -542,6 +542,7 @@ export interface OwnerTransfer {
 }
 
 export interface WorkspaceData {
+  rafalLeave?: import("./rafal-leave").RafalLeaveBook;
   archivedTaxClosings?: { month: MiesiącId; reopenedAt: string; reopenedBy?: string; closed: MonthLock }[];
   ownerTransfers?: Partial<Record<MiesiącId, OwnerTransfer[]>>;
   fleetHistory?: FleetHistoryEntry[];

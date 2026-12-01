@@ -4,7 +4,9 @@ import { useId, useState } from "react";
 import { PayrollCloseout, PayrollLine, SaveDaysButton } from "./PayrollCloseout";
 import type { SaveStatus } from "@/hooks/useWorkspace";
 import type { DaneMiesiaca, MiesiącId } from "@/lib/types";
-import { fleetDayNet, knownFleetDayNet, rafalDayStatus, rafalMonthCost, RAFAL_KOLKO, RAFAL_POSTOJOWE, type FleetDay } from "@/lib/fleet";
+import { fleetDayNet, knownFleetDayNet, rafalDayStatus, rafalMonthCost, standardLeaveNet2026, RAFAL_KOLKO, RAFAL_POSTOJOWE, type FleetDay } from "@/lib/fleet";
+import { leaveCount, type LeaveView, type RafalLeaveBook } from "@/lib/rafal-leave";
+import { RafalLeaveSummary } from "../RafalLeaveSummary";
 import { validateFleetDay } from "@/lib/fleet-commands";
 import { calendarDraftConflicts, mergeCalendarDrafts } from "@/lib/rafal-calendar";
 import type { RafalCalendar } from "@/hooks/useRafalCalendar";
@@ -19,8 +21,9 @@ const statuses: [FleetDay["status"], string, string][] = [
 const emptyDay = (date: string): FleetDay => ({ date, status: "praca", courses: 0, ordersNet: null, leaveNet: null, note: "" });
 const money = (value: string) => value === "" ? null : Number(value.replace(",", "."));
 
-export function RafalWorkCalendar({ month, dane, busy, calendar, status }: {
+export function RafalWorkCalendar({ month, dane, busy, calendar, status, leave, editLeave }: {
   month: MiesiącId; dane: DaneMiesiaca; busy: boolean; calendar: RafalCalendar; status: SaveStatus;
+  leave: LeaveView; editLeave: (book: RafalLeaveBook) => void;
 }) {
   const formId = useId();
   const { ready, storageError } = calendar;
@@ -46,7 +49,13 @@ export function RafalWorkCalendar({ month, dane, busy, calendar, status }: {
   const saveButton = <SaveDaysButton form={formId} disabled={saveDisabled} />;
   const row = (label: string, value: number) => <PayrollLine label={label} value={value} />;
 
-  return <form id={formId} className="space-y-4" onSubmit={e => { e.preventDefault(); void calendar.submit(month); }} aria-label="Dni i wypłata Rafała">
+  const period = `2026-${month}`;
+  return <><RafalLeaveSummary month={month} view={{ ...leave, counts: { ...leave.counts, [period]: leaveCount(validDays, period) } }}
+    rate={cost.estimated && !dane.zamkniety?.locked ? standardLeaveNet2026(month, cost.payrollNet) : null}
+    total={cost.leaveTotal} missing={validDays.some(d => d.status === "urlop" && fleetDayNet(d, cost.estimatedLeaveByDate) == null)}
+    edit={editLeave} disabled={!ready || busy || status === "conflict" || !!pending}
+    statusText={pending ? "Podgląd z niezapisanymi dniami" : ({ idle: "", saving: "Zapisywanie…", saved: "Zapisano", error: "Nie zapisano. Sprawdź połączenie.", conflict: "Konflikt zapisu. Odśwież panel." })[status]} />
+    <form id={formId} className="space-y-4" onSubmit={e => { e.preventDefault(); void calendar.submit(month); }} aria-label="Dni i wypłata Rafała">
     <a className="block text-sm text-amber-brand underline" href={`/api/payroll-pdf/${month}?driver=rafal`}>Pobierz PDF wypłaty Rafała</a>
     {(dane.rafal?.zgloszenia ?? []).filter(z => z.status === "zgloszony").map(z =>
       <p key={z.id} className="pv-notice">Zgłoszenie {z.dzien}: {z.kolkaSystem} → {z.kolkaProponowane ?? "?"} kółek. {z.uwaga}</p>)}
@@ -108,5 +117,5 @@ export function RafalWorkCalendar({ month, dane, busy, calendar, status }: {
       {cost.estimated && <p className="pv-muted">Umowa: szacunek od najniższej krajowej, pełny etat i miesiąc.</p>}
       {cost.incomplete && <p className="pv-notice">Niepełne rozliczenie: sprawdź kwoty urlopu, zleceń lub listę płac.</p>}
     </PayrollCloseout></div>
-  </form>;
+  </form></>;
 }

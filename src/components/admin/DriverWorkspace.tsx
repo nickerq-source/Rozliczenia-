@@ -14,6 +14,7 @@ import { KosztyTab } from "../tabs/KosztyTab";
 import { PreviewDriver } from "../admin-preview/PreviewDriver";
 import { Payroll } from "../admin-preview/FleetPanel";
 import { RafalWorkCalendar } from "./RafalWorkCalendar";
+import { rafalLeaveView } from "@/lib/rafal-leave";
 import { PayrollCloseout, PayrollLine, SaveDaysButton } from "./PayrollCloseout";
 import { DriverPeriod } from "./AdminNavigation";
 import { PodsumowanieTab } from "../tabs/PodsumowanieTab";
@@ -114,7 +115,11 @@ export function DriverWorkspace({ data, month, driver, view, onView, token, user
       />}
     </div>}
     </fieldset>
-    {view === "wyplata" && driver === "rafal" && <RafalWorkCalendar key={`${token}-${month}`} month={month} dane={all} calendar={calendar} busy={busy} status={status} />}
+    {view === "wyplata" && driver === "rafal" && <RafalWorkCalendar key={`${token}-${month}`} month={month} dane={all} calendar={calendar} busy={busy} status={status}
+      leave={rafalLeaveView(data)} editLeave={book => {
+        updateWorkspace(prev => ({ ...prev, rafalLeave: book }));
+        logChange({ workspaceId: token, userName, action: "rafal_urlop", entity: "driver", entityId: "rafal", description: "Zmiana wymiaru lub planu urlopu Rafała" });
+      }} />}
   </section>;
 }
 

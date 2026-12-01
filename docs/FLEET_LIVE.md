@@ -391,3 +391,23 @@ Tests and handoff:
 - `scripts/test-fleet-ui.cjs`
 - `docs/ADMIN_PREVIEW.md`
 - `docs/FLEET_LIVE.md`
+
+## Saldo urlopu Rafała
+
+Oba panele używają tego samego salda. Rozliczenie zaczyna się w listopadzie 2026
+(kolejny etat). Do potwierdzenia przez kadry pokazywane są warianty 20 i 26 dni
+rocznie: odpowiednio 4 lub 5 dni za listopad i grudzień przed odjęciem urlopu.
+Admin może podać faktycznie przyznaną pulę na początek zatrudnienia, także zero.
+Saldo dotyczy końca wybranego miesiąca. Tylko status `urlop` zmniejsza pulę.
+
+Okresy od 2027 r. mają odrębny plan przy założeniu ciągłości umowy. Dni planu
+oraz ewentualna podstawa netto są zapisywane pod kluczem rok-miesiąc;
+nie zmieniają wypłaty ani zamkniętego roku. Bez własnej podstawy plan pokazuje
+symulację według netto z grudnia 2026, a nie przyszłą płacę minimalną.
+Nominał pełnego etatu uwzględnia święta ruchome, sobotnie i Wigilię.
+
+Pliki tej zmiany:
+- Obliczenia i zapis: `src/lib/leave-calendar.ts`, `src/lib/rafal-leave.ts`, `src/lib/fleet.ts`, `src/lib/types.ts`, `src/lib/workspace-save.ts`.
+- Widok kierowcy: `src/app/api/driver/payroll/route.ts`, `src/components/DriverView.tsx`.
+- Tabela i kalendarz adminów: `src/components/RafalLeaveSummary.tsx`, `src/components/admin/DriverWorkspace.tsx`, `src/components/admin/RafalWorkCalendar.tsx`.
+- Weryfikacja i opis: `tests/rafal-leave.test.cjs`, `scripts/test-admin-workspace-ui.cjs`, `docs/FLEET_LIVE.md`.

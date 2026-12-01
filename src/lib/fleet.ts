@@ -1,5 +1,6 @@
 import type { DaneMiesiaca, ZgloszenieDnia } from "./types";
 import { sumMoney } from "./invoice-settlement";
+import { nominalWorkdays, leaveShareNet } from "./leave-calendar";
 import { calculateMinimumPayroll2026, DEFAULT_MINIMUM_PAYROLL, type MinimumPayrollOptions } from "./minimum-payroll";
 
 export { FLEET_DRIVERS, fleetDriverKey } from "./driver-identity";
@@ -86,26 +87,20 @@ export function rafalPayrollSettings(monthId: number, month: Pick<DaneMiesiaca, 
   };
 }
 
-// Full-time 8-hour days per monthly settlement period, Poland 2026 (art. 130 KP).
-const NOMINAL_DAYS_2026 = [0, 20, 20, 22, 21, 20, 21, 23, 20, 22, 22, 20, 20];
-
-function cumulativeLeaveCents(net: number, days: number, nominal: number) {
-  return Math.round(Math.round(net * 100) * days / nominal);
-}
 export function standardLeaveNet2026(monthId: number, net: number): number | null {
-  const nominal = NOMINAL_DAYS_2026[monthId];
-  return nominal ? cumulativeLeaveCents(net, 1, nominal) / 100 : null;
+  const nominal = nominalWorkdays(2026, monthId);
+  return nominal ? leaveShareNet(net, 1, nominal) : null;
 }
 
 function allocateMinimumLeave(monthId: number, days: FleetDay[], net: number): Record<string, number> {
-  const nominal = NOMINAL_DAYS_2026[monthId];
+  const nominal = nominalWorkdays(2026, monthId);
   const estimates: Record<string, number> = {};
   const leave = days.filter(d => d.status === "urlop");
   if (!nominal) return estimates;
   const availableDays = Math.max(0, nominal - leave.filter(d => d.leaveNet != null).length);
   // Round the cumulative share so a full month of leave sums to the payslip to the cent.
   leave.filter(d => d.leaveNet == null).map(d => d.date).sort().slice(0, availableDays).forEach((date, i) => {
-    estimates[date] = (cumulativeLeaveCents(net, i + 1, nominal) - cumulativeLeaveCents(net, i, nominal)) / 100;
+    estimates[date] = sumMoney([leaveShareNet(net, i + 1, nominal), -leaveShareNet(net, i, nominal)]);
   });
   return estimates;
 }

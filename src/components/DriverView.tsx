@@ -6,6 +6,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DriverId } from "@/lib/admin-navigation";
 import type { rafalPayrollMonth } from "@/lib/driver-payroll";
+import type { LeaveView } from "@/lib/rafal-leave";
+import { standardLeaveNet2026 } from "@/lib/fleet";
+import { RafalLeaveSummary } from "./RafalLeaveSummary";
 import { logoutPrivateSession } from "@/lib/private-session";
 import { formatDayOrders, formatZl, formatZlCaly } from "@/lib/business-logic";
 import { Card } from "./ui/Card";
@@ -114,6 +117,7 @@ export function DriverLogout() {
 
 export function DriverView({ name, driver }: { name: string; driver: DriverId }) {
   const [miesiace, setMiesiace] = useState<(MiesiacWyplata | ReturnType<typeof rafalPayrollMonth>)[] | null>(null);
+  const [leave, setLeave] = useState<LeaveView | null>(null);
   const [error, setError] = useState(false);
   const [otwarty, setOtwarty] = useState<number | null>(null);
   const [kategoria, setKategoria] = useState<DriverKategoria>("wyplata");
@@ -133,6 +137,7 @@ export function DriverView({ name, driver }: { name: string; driver: DriverId })
       const json = await r.json();
       if (json.driver !== driver || !Array.isArray(json.miesiace)) throw new Error();
       setMiesiace(json.miesiace);
+      setLeave(driver === "rafal" ? json.leave ?? null : null);
       setError(false);
       // Domyślnie otwórz aktualny miesiąc (jeśli jest na liście), inaczej pierwszy z wypłatą
       setOtwarty((prev) => {
@@ -357,7 +362,7 @@ export function DriverView({ name, driver }: { name: string; driver: DriverId })
                     </select>
                   </label>}
                   {miesiace.map(m => m.miesiac === otwarty && "payrollNet" in m
-                    ? <RafalCard key={m.miesiac} m={m} lang={language} reload={load} /> : null)}
+                    ? <RafalCard key={m.miesiac} m={m} leave={leave} lang={language} reload={load} /> : null)}
                 </>
               ) : (
                 miesiace.map((m) => "payrollNet" in m ? null : (
@@ -909,7 +914,7 @@ function DzienWiersz({
   );
 }
 
-function RafalCard({ m, lang, reload }: { m: ReturnType<typeof rafalPayrollMonth>; lang: DriverLanguage; reload: () => void }) {
+function RafalCard({ m, leave, lang, reload }: { m: ReturnType<typeof rafalPayrollMonth>; leave: LeaveView | null; lang: DriverLanguage; reload: () => void }) {
   const t = driverTexts(lang);
   return <Card>
     <div className="flex w-full items-center justify-between py-2">
@@ -917,7 +922,9 @@ function RafalCard({ m, lang, reload }: { m: ReturnType<typeof rafalPayrollMonth
     </div>
     <div className="space-y-2">
       <p>{lang === "pl" ? "Z kalendarza" : "По календарю"}: {formatZl(m.sumaDniowek)}</p>
-      {m.dni.some(day => day.dayType === "urlop") && <p>{lang === "pl" ? "W tym urlop" : "В том числе отпуск"}: {formatZl(m.leaveTotal)}</p>}
+      {leave && <RafalLeaveSummary view={leave} month={m.miesiac} lang={lang}
+        rate={m.estimated && !m.zamkniety ? standardLeaveNet2026(m.miesiac, m.payrollNet) : null}
+        total={m.leaveTotal} missing={m.dni.some(day => day.dayType === "urlop" && day.incomplete)} />}
       <p>{lang === "pl" ? "Lista płac netto" : "По ведомости нетто"}: {formatZl(m.payrollNet)}
         {m.estimated && (lang === "pl" ? " (szacunek)" : " (оценка)")}</p>
       <p>{lang === "pl" ? "Dopłata ponad listę" : "Доплата"}: {formatZl(m.additionalPayout)}</p>
