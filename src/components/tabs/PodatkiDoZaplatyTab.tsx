@@ -7,6 +7,7 @@ import type { OwnerTransferCommand } from "@/lib/owner-transfers";
 import { TransportTaxPanel } from "../admin/TransportTaxPanel";
 import { WorkspaceData, MiesiącId } from "@/lib/types";
 import { getUstawienia } from "@/lib/tax";
+import { transportPurchaseDocuments } from "@/lib/transport-purchase-documents";
 import { domyslneDaneMiesiaca, formatZl, obliczWynikMiesiaca } from "@/lib/business-logic";
 import { companyTaxLiabilities, type CompanyPeriod } from "@/lib/company-settlement";
 import { sumMoney } from "@/lib/invoice-settlement";
@@ -35,7 +36,9 @@ export function PodatkiDoZaplatyTab({
   const [legacy, setLegacy] = useState(false);
   const wybrany = podatki.at(-1)!;
   const archived = data.archivedTaxClosings?.filter(entry => entry.month === miesiac);
-  const wynik = obliczWynikMiesiaca(miesiac, data.miesiace[miesiac] ?? domyslneDaneMiesiaca(miesiac), getUstawienia(data, miesiac), data.miesiace);
+  const month = data.miesiace[miesiac] ?? domyslneDaneMiesiaca(miesiac);
+  const settings = getUstawienia(data, miesiac);
+  const wynik = obliczWynikMiesiaca(miesiac, month, settings, data.miesiace);
   const wiersze = useMemo(() => {
     return podatki
       .map((p) => {
@@ -78,6 +81,7 @@ export function PodatkiDoZaplatyTab({
       </li>)}</ul>
     </details>}
     {!legacy ? <TransportTaxPanel key={miesiac} tax={wybrany} result={wynik} investments={period.investments.items.filter(item => item.month === miesiac)} entries={data.ownerTransfers?.[miesiac]}
+      documents={transportPurchaseDocuments(month, settings, wynik.leasingLegacy)}
       busy={busy} save={saveTransfer} legacyPaid={!!data.podatkiOplacone?.[miesiac]?.oplacono} /> : <>
     <CompanyTaxSummary tax={wybrany} result={wynik} />
     <Card>

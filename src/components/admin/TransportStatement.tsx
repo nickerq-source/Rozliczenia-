@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { formatZl } from "@/lib/business-logic";
 import { sumMoney } from "@/lib/invoice-settlement";
 import type { currentPurchases, investmentStatement } from "@/lib/investments";
@@ -10,6 +11,7 @@ type Props = {
   taxes: number;
   investment: ReturnType<typeof investmentStatement>;
   finalTestId?: string;
+  children?: ReactNode;
 };
 
 function Line({ label, value }: { label: string; value: number }) {
@@ -18,15 +20,15 @@ function Line({ label, value }: { label: string; value: number }) {
   </div>;
 }
 
-export function TransportStatement({ revenue, wages, purchases, taxes, investment, finalTestId }: Props) {
+export function TransportStatement({ revenue, wages, purchases, taxes, investment, finalTestId, children }: Props) {
   const difference = sumMoney([investment.before, -revenue, wages, purchases.total, taxes]);
   return <>
-    <dl>
+    {children ?? <dl>
       <Line label="Sprzedaż brutto z faktur" value={revenue} />
       <Line label="− Wypłaty kierowców" value={wages} />
       <Line label="− Bieżące zakupy i leasing" value={purchases.total} />
       <Line label="− Podatki i składki łącznie" value={taxes} />
-    </dl>
+    </dl>}
     {difference !== 0 && <p role="note" className="py-2 text-sm text-amber-brand">
       Pozycje różnią się od zapisanego wyniku o {formatZl(difference)}. Poniżej pokazano wynik rozliczenia.
     </p>}

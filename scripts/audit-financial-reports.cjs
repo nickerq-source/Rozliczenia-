@@ -151,11 +151,26 @@ async function main() {
     }
     assert.equal(await readAmount("Koszty uznane do podatku dochodowego"), 8737.58);
     await page.getByRole("navigation", { name: "Działy firmy" }).getByRole("button", { name: "Podatki", exact: true }).click();
-    for (const [label, expected] of [["Sprzedaż brutto z faktur", 24600], ["− Wypłaty kierowców", 4700],
-      ["− Bieżące zakupy i leasing", 1476], ["− Podatki i składki łącznie", 9242.84],
+    const settledNov=podatkiMiesiaca(data,11);
+    for (const [label, expected] of [["Faktury sprzedażowe brutto", 24600], ["Wypłaty kierowców", 4700],
+      ["Bieżące faktury kosztowe brutto", 1353], ["Pozostałe wydatki bieżące (bez faktury)", 123],
+      ["VAT do zapłaty po odliczeniach", 4301], ["Podatek dochodowy właściciela (szacunek)", 1351.49],
+      ["Składka zdrowotna właściciela (rezerwa)", settledNov.zdrowotna],
+      ["Podatek i składki kierowców", settledNov.obciazeniaPracownika + settledNov.rafal.charges],
+      ["Razem podatki i składki", 9242.84],
       ["Wynik transportu po podatkach, przed inwestycjami", 9181.16], ["Inwestycje brutto (po korektach)", 246], ["Wynik po inwestycjach", 8935.16]]) {
       assert.equal(await readAmount(label), expected, "Podatki: " + label);
     }
+    await page.getByText("Bieżące faktury kosztowe brutto",{exact:true}).click();
+    const invoices=page.getByRole("list",{name:"Pozycje bieżących faktur kosztowych"});
+    assert.equal(await invoices.getByRole("listitem").count(),2);
+    for (const [label, gross] of [["Serwis",1230],["Paliwo",123]]) {
+      const row=invoices.getByRole("listitem").filter({hasText:label});
+      assert.ok(await row.isVisible());
+      assert.equal((await row.innerText()).replace(/\s/g,"").endsWith(gross.toFixed(2).replace(".",",")+"zł"),true);
+    }
+    await page.getByText("Szczegóły VAT, wypłat i zakupów",{exact:true}).click();
+    assert.equal(await readAmount("Faktury kosztowe brutto łącznie z inwestycyjnymi"),1599);
     console.log("Podsumowanie / Raport / CSV: zgodne wartości w", checks.length, "porównaniach. Wynik: 8935,16 zł; koszt podatkowy pozycji CSV: 8737,58 zł.");
     // Carry VAT from a loss-making July; compare the year with the sum of the actual exports.
     data.miesiace[7] = { ...domyslneDaneMiesiaca(7), leasing: 0, inneKoszty: [

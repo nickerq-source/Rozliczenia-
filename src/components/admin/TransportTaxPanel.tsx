@@ -7,6 +7,7 @@ import { POLSKIE_MIESIACE, formatDDMMYYYY, parseISODate } from "@/lib/dates";
 import { sumMoney } from "@/lib/invoice-settlement";
 import { parseTransferCents, transferBalance, transferDate, type OwnerTransferCommand } from "@/lib/owner-transfers";
 import type { PodatkiMiesiaca } from "@/lib/tax";
+import type { transportPurchaseDocuments } from "@/lib/transport-purchase-documents";
 import type { OwnerTransfer, WynikMiesiaca } from "@/lib/types";
 import { IconPlus, IconReceipt } from "../ui/icons";
 import { currentPurchases, investmentStatement, type InvestmentItem } from "@/lib/investments";
@@ -18,7 +19,8 @@ function Row({ label, amount, strong = false }: { label: ReactNode; amount: numb
   </div>;
 }
 
-export function TransportTaxPanel({ tax, result, investments, entries = [], busy, save, legacyPaid }: {
+export function TransportTaxPanel({ tax, result, investments, documents, entries = [], busy, save, legacyPaid }: {
+  documents: ReturnType<typeof transportPurchaseDocuments>;
   investments: InvestmentItem[];
   tax: PodatkiMiesiaca; result: WynikMiesiaca; entries?: OwnerTransfer[]; busy: boolean; legacyPaid: boolean;
   save: (command: OwnerTransferCommand) => Promise<boolean>;
@@ -93,19 +95,47 @@ export function TransportTaxPanel({ tax, result, investments, entries = [], busy
       {message && <p role="status" className="mt-2 text-sm">{message}</p>}
     </div>
     <div className="px-4 py-3">
-      <h3 className="mb-1 text-sm font-bold">Rozliczenie z faktur</h3>
+      <h3 className="mb-1 text-sm font-bold">Faktury i koszty bieżące</h3>
       <TransportStatement revenue={t.revenueGross} wages={t.driverPayouts} purchases={currentPurchases(result, investments)}
-        taxes={t.taxLiabilities} investment={statement} finalTestId="transport-final" />
-      <details className="border-t border-line"><summary className="cursor-pointer py-3 text-sm font-semibold">Koszty i składniki przelewu</summary>
-        <dl><Row label="Sprzedaż transportu bez VAT" amount={tax.sprzedazNetto} /><Row label="Wypłata Żeni" amount={result.wynagrodzenieDoWyplaty} /><Row label="Wypłata Rafała" amount={tax.rafal.payout} />
-          <Row label="Paliwo" amount={result.paliwo} /><Row label="Inne koszty" amount={result.inne} /><Row label="Leasing" amount={result.leasing} />
-          <Row label="Razem wypłaty i zakupy brutto (z inwestycjami)" amount={costs} strong />
-          <Row label="VAT do rozliczenia po odliczeniach" amount={Math.max(0, tax.vatDoZaplaty)} />
-          <Row label="Rezerwa na podatek dochodowy właściciela" amount={tax.pitMiesiac} />
-          <Row label="Rezerwa na zdrowotną właściciela" amount={tax.zdrowotna} />
+        taxes={t.taxLiabilities} investment={statement} finalTestId="transport-final">
+        <dl><Row label="Faktury sprzedażowe brutto" amount={t.revenueGross} strong /></dl>
+        {documents.invoices.length > 0 ? <details className="border-y border-line">
+          <summary className="min-h-11 cursor-pointer content-center py-2 text-sm font-semibold">
+            <span className="inline-flex w-[calc(100%-1.25rem)] items-baseline justify-between gap-3 align-middle">
+              <span>Bieżące faktury kosztowe brutto</span><span className="shrink-0 tabular-nums">{formatZl(documents.invoicesGross)}</span>
+            </span>
+          </summary>
+          <ul aria-label="Pozycje bieżących faktur kosztowych" className="divide-y divide-line border-t border-line">
+            {documents.invoices.map(item=><li key={item.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-2 text-sm">
+              <span className="min-w-0 break-words">{item.label}<small className="block text-dim">{[item.date?.split("-").reverse().join("."), item.number].filter(Boolean).join(" · ")}</small></span>
+              <span className="tabular-nums">{formatZl(item.gross)}</span>
+            </li>)}
+          </ul>
+        </details> : <dl><Row label="Bieżące faktury kosztowe brutto" amount={0} /></dl>}
+        <dl>
+          {documents.otherGross !== 0 && <Row label="Pozostałe wydatki bieżące (bez faktury)" amount={documents.otherGross} />}
+          <Row label="Wypłaty kierowców" amount={t.driverPayouts} />
+        </dl>
+        <h3 className="mt-3 border-t border-line pt-3 text-sm font-bold">Podatki i składki za miesiąc</h3>
+        <dl>
+          <Row label="VAT do zapłaty po odliczeniach" amount={Math.max(0, tax.vatDoZaplaty)} />
+          <Row label="Podatek dochodowy właściciela (szacunek)" amount={tax.pitMiesiac} />
+          <Row label="Składka zdrowotna właściciela (rezerwa)" amount={tax.zdrowotna} />
+          <Row label="Podatek i składki kierowców" amount={t.employeeCharges} />
+          <Row label="Razem podatki i składki" amount={t.taxLiabilities} strong />
+        </dl>
+      </TransportStatement>
+      <details className="border-t border-line"><summary className="cursor-pointer py-3 text-sm font-semibold">Szczegóły VAT, wypłat i zakupów</summary>
+        <dl><Row label="Sprzedaż transportu bez VAT" amount={tax.sprzedazNetto} />
+          <Row label="VAT od sprzedaży" amount={tax.vatNalezny} /><Row label="VAT do odliczenia od zakupów" amount={tax.vatNaliczony} />
+          {tax.vatNadwyzkaZPoprzednich > 0 && <Row label="Nadwyżka VAT z poprzednich miesięcy" amount={tax.vatNadwyzkaZPoprzednich} />}
+          {tax.vatNadwyzkaDoPrzeniesienia > 0 && <Row label="Nadwyżka VAT na kolejny miesiąc" amount={tax.vatNadwyzkaDoPrzeniesienia} />}
+          <Row label="Wypłata Żeni" amount={result.wynagrodzenieDoWyplaty} /><Row label="Wypłata Rafała" amount={tax.rafal.payout} />
           <Row label="Podatek i składki Żeni" amount={tax.obciazeniaPracownika} /><Row label="Podatek i składki Rafała" amount={tax.rafal.charges} />
-          <Row label="Razem naliczono dla właściciela" amount={t.taxLiabilities} strong /></dl>
-        <p className="py-2 text-xs text-dim">Rezerwy dotyczą transportu, nie deklaracji całej firmy. Wynik z faktur nie jest saldem konta.</p>
+          <Row label="Paliwo" amount={result.paliwo} /><Row label="Inne koszty" amount={result.inne} /><Row label="Leasing" amount={result.leasing} />
+          {investments.length > 0 && <Row label="Faktury kosztowe brutto łącznie z inwestycyjnymi" amount={sumMoney([documents.invoicesGross,documents.investmentInvoicesGross])} />}
+          <Row label="Razem wypłaty i zakupy brutto (z inwestycjami)" amount={costs} strong /></dl>
+        <p className="py-2 text-xs text-dim">Rezerwy dotyczą transportu, nie deklaracji całej firmy.</p>
       </details>
       {tax.rafal.incomplete && <p className="text-sm text-amber-brand">Rafał: niepełne dane dni lub rozliczenia.</p>}
       {entries.length > 0 && <details className="border-t border-line"><summary className="cursor-pointer py-3 text-sm font-semibold">Historia przelewów ({entries.length})</summary>

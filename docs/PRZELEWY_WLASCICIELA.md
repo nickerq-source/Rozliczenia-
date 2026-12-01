@@ -9,6 +9,8 @@ Menu główne → Podatki. Domyślny widok dotyczy działu transportu, nie dekla
 - Wpis oraz jego cofnięcie zapisują autora i czas w historii miesiąca. Uprawnienie administratora i rewizja są sprawdzane po stronie serwera. Potwierdzone przelewy można notować również po zamknięciu miesiąca bez zmiany jego rozliczenia.
 - Format jest dodatkiem do danych workspace, bez migracji tabel. Aby wyłączyć nowy interfejs, wystarczy wrócić do poprzedniego widoku. Nie trzeba usuwać przelewów ani odtwarzać bazy.
 
+Bieżące faktury kosztowe (brutto, po korektach) są pod sprzedażą. Po rozwinięciu widać pozycje, nie liczbę dokumentów. Paragony, wydatki bez faktury i ujęta rata bez dokumentu są oddzielnie. Inwestycje odejmuje się dopiero od wyniku po podatkach. VAT do zapłaty, dochodowy, zdrowotna i zobowiązania kierowców są widoczne bez rozwijania szczegółów.
+
 ## Zmienione pliki
 
 - Panel i nawigacja: `src/components/admin/TransportTaxPanel.tsx`, `src/components/tabs/PodatkiDoZaplatyTab.tsx`, `src/components/WorkspaceView.tsx`.
