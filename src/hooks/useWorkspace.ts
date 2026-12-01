@@ -13,6 +13,7 @@ import type { Approval } from "@/lib/driver-approval";
 import { invalidateEditedDays } from "@/lib/day-confirmation";
 import type { OwnerTransferCommand } from "@/lib/owner-transfers";
 import { mergeConfirmedMonthLocks } from "@/lib/confirmed-month-locks";
+import { applyPurchaseChange, type PurchaseChange } from "@/lib/company-purchase-entry";
 
 const DEBOUNCE_MS = 500;
 
@@ -71,12 +72,14 @@ export function useWorkspace(token: string) {
     if (response.status === 409) conflict.current = true;
     if (!response.ok) throw new Error(json.error || "Nie udało się zapisać zmian.");
     revision.current = json.updated_at;
-    lastSaved.current = JSON.stringify(mergeConfirmedMonthLocks(snapshot, json.data));
+    const confirmed = mergeConfirmedMonthLocks(snapshot, json.data);
+    lastSaved.current = JSON.stringify(confirmed);
     const merged = mergeConfirmedMonthLocks(latest.current, json.data);
     if (merged !== latest.current) {
       latest.current = merged;
       setData(prev => mergeConfirmedMonthLocks(prev, json.data));
     }
+    return confirmed;
   }, [token]);
 
   // Ładowanie danych przy pierwszym renderze
@@ -183,6 +186,31 @@ export function useWorkspace(token: string) {
     } finally { fleetInFlight.current = false; setFleetBusy(false); }
   }, [loading, persist]);
 
+  // Drafts stay outside the workspace. Publish them locally only after the revision-checked PUT succeeds.
+  const savePurchase = useCallback(async (month: MiesiącId, change: PurchaseChange) => {
+    if (!initialized.current || loading || fleetInFlight.current || conflict.current)
+      throw new Error("Zapis jest niedostępny. Sprawdź status danych.");
+    fleetInFlight.current = true;
+    setFleetBusy(true);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    try {
+      await saveQueue.current;
+      const base = latest.current;
+      const next = applyPurchaseChange(base.miesiace[month] ?? domyslneDaneMiesiaca(month), month, change);
+      const snapshot = { ...base, miesiace: { ...base.miesiace, [month]: next } };
+      setSaveStatus("saving");
+      const confirmed = await persist(snapshot);
+      latest.current = confirmed;
+      setData(confirmed);
+      ordinaryDirty.current = false;
+      setSaveStatus("saved"); setSaveError("");
+    } catch (error) {
+      setSaveStatus(conflict.current ? "conflict" : "error");
+      setSaveError(error instanceof Error ? error.message : "Nie zapisano kosztu.");
+      throw error;
+    } finally { fleetInFlight.current = false; setFleetBusy(false); }
+  }, [loading, persist]);
+
   /** Aktualizuj dowolne pole w danych miesiąca */
   const updateMiesiac = useCallback(
     (miesiac: MiesiącId, updater: (prev: DaneMiesiaca) => DaneMiesiaca) => {
@@ -233,5 +261,5 @@ export function useWorkspace(token: string) {
     []
   );
 
-  return { data, loading, loadFailed, saveStatus, saveError, fleetBusy, saveFleet, savePending, updateMiesiac, updateWorkspace, updateNotatki, updateUstawienia };
+  return { data, loading, loadFailed, saveStatus, saveError, fleetBusy, saveFleet, savePending, savePurchase, updateMiesiac, updateWorkspace, updateNotatki, updateUstawienia };
 }

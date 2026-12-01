@@ -118,30 +118,31 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
           companyExpense:true, kategoria:'leasing', koszt:40000, paidBy:'Firma', includeInSplit:true, settleWithCompany:true,
           hasInvoice:true, amountMode:'brutto', vatRate:'0.23', vatDeductionPercent:100, vatDeductible:true}];
         await page.goto(base + '&menu=firma&zakladka=koszty');
-        const lease = page.getByRole('group',{name:'Pozycja leasingu'});
-        const note = lease.getByText(/Zapłacono z pieniędzy firmy/);
-        await note.waitFor();
-        const taxBefore = podatkiMiesiaca(state, 11);
-        assert.ok(await lease.getByRole('radio', { name: 'Inwestycja', exact:true }).isChecked());
-        for (const [label, purpose] of [['Bieżący','operating'], ['Inwestycja','investment']]) {
-          const saved = page.waitForResponse(r => r.url().includes('/api/workspace/') && r.request().method()==='PUT' && r.ok());
-          await lease.getByText(label, {exact:true}).click();
-          await saved;
+        const openLease = async () => {
+          await page.getByRole('button',{name:'Szczegóły: Wpłata początkowa'}).click();
+          await page.getByText('Płatnik, odliczenia i szczegóły',{exact:true}).click();
+        };
+        const saveReload = async () => {
+          await page.getByRole('button',{name:'Zapisz',exact:true}).click();
+          await page.getByText('Zapisano koszt.',{exact:true}).waitFor();
           await page.reload();
-          await note.waitFor();
-          assert.ok(await lease.getByRole('radio', {name:label, exact:true}).isChecked());
-          assert.equal(state.miesiace[11].inneKoszty[0].spendingPurpose, purpose);
+        };
+        const taxBefore = podatkiMiesiaca(state, 11);
+        for (const purpose of ['operating','investment']) {
+          await openLease();
+          await page.getByLabel('Rodzaj wydatku').selectOption(purpose);
+          await saveReload();
+          assert.equal(state.miesiace[11].inneKoszty[0].spendingPurpose,purpose);
           assert.deepEqual(podatkiMiesiaca(state, 11), taxBefore);
         }
-        assert.equal(await lease.getByRole('button',{name:/50\/50|wobec Firmy/}).count(),0);
         for (const [payer,other] of [['Damian','Artura'],['Artur','Damiana'],['Firma',null]]) {
-          const persisted = page.waitForResponse(r => r.url().includes('/api/workspace/') && r.request().method()==='PUT' && r.ok());
-          await lease.getByLabel('Kto zapłacił?').selectOption(payer);
-          await persisted;
-          await page.reload();
-          if (other) await lease.getByText(new RegExp('Udział ' + other + ': 20\\s000,00 zł')).waitFor();
-          else await note.waitFor();
-          assert.equal(await lease.getByLabel('Kto zapłacił?').inputValue(),payer);
+          await openLease();
+          await page.getByLabel('Kto zapłacił?').selectOption(payer);
+          await saveReload();
+          if (other) await page.getByText(new RegExp('Udział '+other+': 20\\s000,00 zł')).waitFor();
+          else assert.equal(await page.getByText(/Udział Artura|Udział Damiana/).count(),0);
+          assert.equal(state.miesiace[11].inneKoszty[0].paidBy,payer);
+          assert.deepEqual(podatkiMiesiaca(state, 11),taxBefore);
         }
         assert.deepEqual(errors,[]);
         await page.close();
@@ -233,25 +234,47 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       }
       if (process.argv.includes('--cost-entry-only')) {
         await page.goto(base + '&menu=firma&zakladka=koszty');
-        for (const owner of ['firma', 'rafal', 'zenia']) {
-          await page.getByRole('button', { name: '+ Dodaj koszt', exact: true }).click();
-          const row = page.getByRole('group', { name: 'Pozycja zakupu' }).last();
-          assert.equal(await row.getByLabel('Dotyczy').inputValue(), 'firma');
-          if (owner !== 'firma') await row.getByLabel('Dotyczy').selectOption(owner);
-          const description = 'Zakup testowy ' + owner;
-          const saved = page.waitForResponse(async r => r.url().includes('/api/workspace/') && r.request().method() === 'PUT' && r.ok() &&
-            (await r.json()).data?.miesiace[11]?.inneKoszty.some(k => k.koszt === 123 && k.nazwa === description));
-          await row.getByPlaceholder('Opis…').fill(description);
-          await row.getByPlaceholder('0', { exact: true }).fill('123');
-          await saved;
-          await page.reload();
-          await page.getByRole('button', { name: '+ Dodaj koszt', exact: true }).waitFor();
-          assert.ok(page.url().includes('menu=firma') && page.url().includes('miesiac=11'));
-          const posted = state.miesiace[11].inneKoszty.filter(k => k.nazwa === description);
-          assert.equal(posted.length, 1); assert.equal(posted[0].documentStatus, 'faktura');
-          assert.equal(posted[0].driverId, owner === 'firma' ? undefined : owner);
-          assert.equal(posted[0].companyExpense, owner === 'firma' ? true : undefined);
-        }
+        const add = page.getByRole('button',{name:'Dodaj koszt',exact:true});
+        const form = page.getByRole('form',{name:'Formularz kosztu firmy'});
+        const fill = async () => {
+          await add.click();
+          await form.getByLabel('Nazwa zakupu').fill('Zakup testowy firma');
+          await form.getByLabel('Kwota brutto',{exact:true}).fill('59,00');
+        };
+        await fill();
+        assert.equal(await form.getByLabel('Dotyczy').count(),0);
+        await form.getByText('VAT do odliczenia',{exact:true}).locator('..').getByText(formatZl(11.03)).waitFor();
+        await form.getByText('Koszt do podatku dochodowego',{exact:true}).locator('..').getByText(formatZl(47.97)).waitFor();
+        await form.getByLabel('Dokument',{exact:true}).selectOption('brak');
+        await form.getByText('Koszt do podatku dochodowego',{exact:true}).locator('..').getByText(formatZl(0)).waitFor();
+        await form.getByText('Wydatek brutto',{exact:true}).locator('..').getByText(formatZl(59)).waitFor();
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        await form.getByRole('button',{name:'Anuluj'}).click();
+        await page.waitForTimeout(650);
+        assert.equal(writes.length,0);
+        await fill();
+        await page.screenshot({path:path.join(out,width+'-company-purchase.png')});
+        failNext=true;
+        const save=form.getByRole('button',{name:'Zapisz',exact:true});
+        await save.click();
+        await form.getByRole('alert').waitFor();
+        assert.equal(writes.length,0);
+        assert.equal(await form.getByLabel('Kwota brutto',{exact:true}).inputValue(),'59,00');
+        await save.click();
+        await page.getByText('Zapisano koszt.',{exact:true}).waitFor();
+        await page.reload();
+        await page.getByRole('button',{name:'Szczegóły: Zakup testowy firma'}).waitFor();
+        const posted=state.miesiace[11].inneKoszty.filter(k=>k.nazwa==='Zakup testowy firma');
+        assert.equal(writes.length,1); assert.equal(posted.length,1);
+        assert.equal(posted[0].companyExpense,true); assert.equal(posted[0].driverId,undefined);
+        assert.equal(posted[0].koszt,59); assert.equal(posted[0].documentStatus,'faktura');
+        const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRG0AAAAASUVORK5CYII=','base64');
+        await page.locator('input[type=file]:not([capture])').first().setInputFiles({name:'rachunek.png',mimeType:'image/png',buffer:png});
+        await form.getByText('Nie odczytano danych. Wpisz je ręcznie.').waitFor();
+        await form.getByText('Płatnik, odliczenia i szczegóły',{exact:true}).click();
+        await form.getByRole('button',{name:'Usuń plik rachunek.png'}).waitFor();
+        await form.getByRole('button',{name:'Anuluj'}).click();
+        assert.equal(writes.length,1);
         for (const driver of ['rafal', 'zenia']) {
           await page.goto(base + '&menu=kierowcy&widok=samochod&kierowca=' + driver);
           await page.getByLabel('Pojazd kierowcy').waitFor();
@@ -260,7 +283,7 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
         }
         assert.deepEqual(errors, []);
         await page.close();
-        console.log('PASS company and optional driver purchases at width ' + width);
+        console.log('PASS staged company purchase, cancel, retry and reload at width '+width);
         continue;
       }
       if (process.argv.includes('--rafal-orders-only')) {
@@ -498,20 +521,21 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       await page.getByRole('button', { name: 'Zapisz pojazd', exact: true }).click();
       await menu().getByRole('button', { name: 'Menu główne', exact: true }).click();
       await company().getByRole('button', { name: 'Koszty', exact: true }).click();
-      await page.getByRole('button', { name: '+ Dodaj koszt', exact: true }).click();
-      const newPurchase = page.getByRole('group', { name: 'Pozycja zakupu' }).last();
-      await newPurchase.getByLabel('Dotyczy').selectOption('rafal');
-      await newPurchase.getByPlaceholder('Opis…', { exact: true }).fill('Serwis Rafała');
-      await newPurchase.getByPlaceholder('0', { exact: true }).fill('123');
-      // Switch into a fleet write while an ordinary debounced write is pending.
-      delaySave = true;
+      await page.getByRole('button',{name:'Dodaj koszt',exact:true}).click();
+      const newPurchase=page.getByRole('form',{name:'Formularz kosztu firmy'});
+      await newPurchase.getByLabel('Nazwa zakupu').fill('Serwis firmy');
+      await newPurchase.getByLabel('Kwota brutto',{exact:true}).fill('123');
+      await newPurchase.getByLabel('Data zakupu').fill('2026-11-04');
+      delaySave=true;
+      await newPurchase.getByRole('button',{name:'Zapisz',exact:true}).click();
+      await page.getByText('Zapisano koszt.',{exact:true}).waitFor();
       await menu().getByRole('button', { name: 'Kierowcy', exact: true }).click();
       await page.getByRole('button', { name: 'Rafał Gustab', exact: true }).click();
       await driverView('Dni i wypłata');
       await page.getByLabel('Kursy 2026-11-04', { exact: true }).fill('3');
       await page.getByText('Wszystkie zmiany zapisane', { exact: false }).waitFor();
       await page.getByRole('table').getByText('270,00 zł', { exact: true }).waitFor(); delaySave = false;
-      assert.equal(state.miesiace[11].inneKoszty.find(c => c.driverId === 'rafal').koszt, 123);
+      assert.equal(state.miesiace[11].inneKoszty.find(c => c.companyExpense && c.nazwa==='Serwis firmy').koszt, 123);
       assert.equal(state.miesiace[11].inneKoszty.find(c => c.id === previewFixture.miesiace[11].inneKoszty[0].id).koszt, 300);
       assert.deepEqual(state.miesiace[11].dni, previewFixture.miesiace[11].dni);
       await driverView('Tankowanie');
@@ -619,7 +643,7 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
       await page.getByRole('button', { name: 'Cofnij zmianę', exact: true }).click();
       await page.getByText('Rafał: dni miesiąca 11 (1) · cofnięto', { exact: true }).waitFor();
       assert.equal(state.miesiace[11].rafal.days.length, 1);
-      assert.equal(state.miesiace[11].inneKoszty.find(c => c.driverId === 'rafal').koszt, 123);
+      assert.equal(state.miesiace[11].inneKoszty.find(c => c.companyExpense && c.nazwa==='Serwis firmy').koszt, 123);
       assert.equal(await page.getByRole('button', { name: 'Cofnij zmianę', exact: true }).count(), 1);
       // Whole-month entry, payout split and all statuses use the same saved payroll model.
       const savedBeforeCalendar = structuredClone(state);

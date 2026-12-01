@@ -6,8 +6,9 @@ import { companyPurchaseCosts, driverOperatingCosts } from "@/lib/driver-costs";
 import { DRIVER_NAMES } from "@/lib/admin-navigation";
 import { monthInvestments } from "@/lib/investments";
 import { sumMoney } from "@/lib/invoice-settlement";
+import { CompanyPurchaseBook, type PurchaseSave } from "./CompanyPurchaseBook";
 
-export function CompanyCosts(props: ComponentProps<typeof KosztyTab>) {
+export function CompanyCosts(props: ComponentProps<typeof KosztyTab> & { savePurchase: PurchaseSave }) {
   const [view, setView] = useState<"zakupy" | "suma" | "rozliczenie">("zakupy");
   const total = obliczWynikMiesiaca(props.miesiac, props.dane, props.ustawienia, props.wszystkieMiesiace);
   const investments = sumMoney(monthInvestments(props.miesiac, props.dane.inneKoszty ?? [], props.ustawienia).map(item => item.gross));
@@ -17,7 +18,8 @@ export function CompanyCosts(props: ComponentProps<typeof KosztyTab>) {
       {([["zakupy", "Zakupy"], ["suma", "Podsumowanie"], ["rozliczenie", "Wspólnicy 50/50"]] as const).map(([id, label]) =>
         <button key={id} aria-pressed={view === id} onClick={() => setView(id)} className={"min-h-11 rounded-md px-1 text-xs font-bold " + (view === id ? "bg-amber-brand text-amber-ink" : "text-dim")}>{label}</button>)}
     </nav>
-    {view === "zakupy" && <fieldset disabled={!!props.dane.zamkniety?.locked}><KosztyTab key={props.miesiac} {...props} section="samochod" /></fieldset>}
+    {view === "zakupy" && <CompanyPurchaseBook key={props.miesiac} month={props.miesiac} data={props.dane}
+      settings={props.ustawienia} save={props.savePurchase} token={props.token} userName={props.userName}/>}
     {view === "suma" && <section className="bg-surface px-4 py-2" aria-label="Zbiorcze koszty firmy">
       <h2 className="pt-2 text-sm font-bold">Na co poszły pieniądze?</h2>
       <dl className="border-b border-line py-2 text-sm">

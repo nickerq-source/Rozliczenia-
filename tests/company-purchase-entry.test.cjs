@@ -1,0 +1,47 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- Node test runner */
+require("./helpers/register-ts.cjs");
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {previewFixture} = require("./fixtures/admin-preview.ts");
+const {applyPurchaseChange,parsePurchaseAmount} = require("../src/lib/company-purchase-entry.ts");
+const {getUstawienia,podatkiMiesiaca} = require("../src/lib/tax.ts");
+const {rozbijWpis} = require("../src/lib/purchase-amounts.ts");
+const {purchaseOwner} = require("../src/lib/driver-costs.ts");
+const {obliczKosztLeasingu} = require("../src/lib/business-logic.ts");
+const entry = {id:"test-expense",nazwa:"Tuleje",data:"2026-11-12",koszt:59,amountMode:"brutto",vatRate:"0.23",documentStatus:"faktura",hasInvoice:true,paidBy:"Firma"};
+const month = () => structuredClone(previewFixture.miesiace[11]);
+for(const [title,patch,vat,cost] of [
+  ["faktura",{},11.03,47.97],["częściowy VAT",{vatDeductionPercent:50},5.52,53.48],
+  ["bez odliczenia VAT",{vatDeductible:false},0,59],["bez dokumentu",{documentStatus:"brak"},0,0],
+  ["korekta",{koszt:-59},-11.03,-47.97],["prywatny płatnik",{paidBy:"Artur"},11.03,47.97]
+]) test("Zakup firmy: "+title+" zgadza się z miesięcznymi podatkami",()=>{
+  const workspace=structuredClone(previewFixture), settings=getUstawienia(workspace);
+  const old=workspace.miesiace[11],before=podatkiMiesiaca(workspace,11);
+  const next=applyPurchaseChange(old,11,{kind:"save",entry:{...entry,...patch,driverId:"rafal"}});
+  const saved=next.inneKoszty.at(-1), breakdown=rozbijWpis(saved,settings);
+  const after=podatkiMiesiaca({...workspace,miesiace:{...workspace.miesiace,11:next}},11);
+  assert.equal(purchaseOwner(saved),"firma");
+  assert.equal(breakdown.vatDoOdliczenia,vat); assert.equal(breakdown.kosztPit,cost);
+  assert.equal(Math.round((after.kosztyPodatkowe-before.kosztyPodatkowe)*100),Math.round(cost*100));
+  assert.equal(Math.round((after.vatNaliczony-before.vatNaliczony)*100),Math.round(vat*100));
+  assert.equal(old.inneKoszty.some(x=>x.id===entry.id),false);
+});
+test("Edycja nie przenosi historycznych wpisów i nie nadpisuje nowszej wersji",()=>{
+  const old=month(), original={...entry,driverId:"rafal"};
+  old.inneKoszty.push(original);
+  const next=applyPurchaseChange(old,11,{kind:"save",original,entry:{...original,companyExpense:true,koszt:30}});
+  assert.equal(purchaseOwner(next.inneKoszty.at(-1)),"rafal");
+  assert.throws(()=>applyPurchaseChange(next,11,{kind:"remove",original}),/zmieniony/);
+  assert.throws(()=>applyPurchaseChange({...old,zamkniety:{locked:true}},11,{kind:"remove",original}),/zamknięty/);
+  assert.throws(()=>applyPurchaseChange(old,11,{kind:"save",original,entry:{...original,data:"2026-08-01"}}),/datę/);
+  assert.equal(parsePurchaseAmount("59,001"),null);
+});
+test("Zwykły zakup firmy nie zastępuje dawnej raty; przepisanie raty nie dubluje wydatku",()=>{
+  const old={...month(),leasing:2300,inneKoszty:[]}, lease={...entry,kategoria:"leasing",koszt:2300};
+  const addition=applyPurchaseChange(old,11,{kind:"save",entry:lease});
+  assert.equal(obliczKosztLeasingu(addition),4600);
+  const replacement=applyPurchaseChange(old,11,{kind:"save",entry:lease,replaceLegacy:2300});
+  assert.equal(obliczKosztLeasingu(replacement),2300);
+  assert.equal(purchaseOwner(replacement.inneKoszty[0]),"zenia");
+  assert.equal(old.leasing,2300);
+});

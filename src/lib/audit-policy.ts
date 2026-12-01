@@ -5,7 +5,7 @@ import type { DriverId } from "./admin-navigation";
 // Only reports produced by the existing admin UI. Server mutation, cron and
 // driver route events are not accepted through the generic endpoint.
 const actions = new Map(Object.entries({
-  cost: ["koszt_dodany", "koszt_usuniety", "koszt_skan", "koszt_dokument_status", "koszt_zalacznik_dodany",
+  cost: ["koszt_dodany", "koszt_zapisany", "koszt_usuniety", "koszt_skan", "koszt_dokument_status", "koszt_zalacznik_dodany",
     "koszt_platnik_zmieniony", "koszt_przypisanie", "koszt_5050_zmieniony", "kategoria_auto", "kategoria_zmieniona",
     "kategoria_ai_potwierdzona", "koszt_podatkowy_zmieniony", "vat_zmieniony"],
   invoice: ["faktura_zapisana", "faktura_kwota_premiowana", "faktura_premiowana_opis", "faktura_status",

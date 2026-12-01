@@ -34,7 +34,7 @@ import { DriverHistory } from "./admin/DriverHistory";
 import { DriverWorkspace } from "./admin/DriverWorkspace";
 import { CompanyCosts } from "./admin/CompanyCosts";
 
-function CompanyOrLegacyCosts({ company, ...props }: ComponentProps<typeof KosztyTab> & { company: boolean }) {
+function CompanyOrLegacyCosts({ company, ...props }: ComponentProps<typeof CompanyCosts> & { company: boolean }) {
   return company ? <CompanyCosts {...props} /> : <KosztyTab {...props} />;
 }
 
@@ -131,7 +131,7 @@ export function WorkspaceView(props: Props) {
 }
 
 function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
-  const { data, loading, loadFailed, saveStatus, saveError, fleetBusy, saveFleet, savePending, updateMiesiac, updateWorkspace, updateNotatki, updateUstawienia } = useWorkspace(token);
+  const { data, loading, loadFailed, saveStatus, saveError, fleetBusy, saveFleet, savePending, savePurchase, updateMiesiac, updateWorkspace, updateNotatki, updateUstawienia } = useWorkspace(token);
   const calendar = useRafalCalendar(token, isAdmin && !loading && !loadFailed, data, fleetBusy, saveStatus, saveFleet);
   const [location, setLocation] = useState<AdminLocation>(() => readAdminLocation(""));
   const [classic, setClassic] = useState(false);
@@ -425,6 +425,7 @@ function WorkspaceSession({ token, initialUserName, isAdmin = false }: Props) {
                   {aktywnaZakladka === "koszty" && (
                     <CompanyOrLegacyCosts
                       company={useMenu}
+                      savePurchase={savePurchase}
                       miesiac={aktywnyMiesiac}
                       dane={daneMiesiaca}
                       onUpdate={handleUpdateMiesiac}

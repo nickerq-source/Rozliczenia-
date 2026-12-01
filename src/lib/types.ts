@@ -270,6 +270,8 @@ export interface KosztZalacznik {
 
 /** Pola podatkowe kosztu (domyślnie: rozliczany podatkowo, brutto, VAT 23%) */
 export interface KosztVatInfo {
+  netAmount?: number;
+  vatAmount?: number;
   driverId?: "zenia" | "rafal";
   hasInvoice?: boolean; // czy koszt wchodzi do VAT i kosztów podatkowych; domyślnie true
   documentStatus?: DocumentStatus; // brak dokumentu / paragon / faktura
@@ -313,8 +315,6 @@ export interface WpisTankowania extends KosztVatInfo {
   updatedAt?: string;
   fuelType?: string;
   pricePerLiter?: number;
-  netAmount?: number;
-  vatAmount?: number;
   odometerKm?: number;
   mileageSource?: "manual" | "ocr" | "ai" | "confirmed_ai" | "tachograph";
   mileageConfidence?: number;

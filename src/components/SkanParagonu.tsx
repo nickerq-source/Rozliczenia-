@@ -40,14 +40,13 @@ const PLATNICY: { id: KosztPayer; label: string }[] = [
   { id: "Damian", label: "Damian" },
 ];
 
-interface Props {
-  typ: "inne" | "tankowanie";
+type Props = {
   ustawienia: UstawieniaPodatkowe;
-  onZapisz: (wpis: WpisInnegoKosztu | WpisTankowania) => void;
   disabled?: boolean;
-}
+} & ({ typ: "inne" | "tankowanie"; onZapisz: (wpis: WpisInnegoKosztu | WpisTankowania) => void; onCompanyScan?: never }
+  | { typ: "inne"; onCompanyScan: (scan: ReceiptScanResult | null, file: File) => void; onZapisz?: never });
 
-export function SkanParagonu({ typ, ustawienia, onZapisz, disabled }: Props) {
+export function SkanParagonu({ typ, ustawienia, onZapisz, disabled, onCompanyScan }: Props) {
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState<null | {
     dataUrl: string;
@@ -103,6 +102,7 @@ export function SkanParagonu({ typ, ustawienia, onZapisz, disabled }: Props) {
     try {
       const dataUrl = await imageToCompressedDataUrl(file, 2000, 0.84);
       const odczyt = await scanReceiptDataUrl(dataUrl, file.name);
+      if (onCompanyScan) { onCompanyScan(odczyt, file); return; }
 
       // Pre-fill formularza
       const nazwa = odczyt.nazwa ?? odczyt.fuelType ?? "";
@@ -120,6 +120,7 @@ export function SkanParagonu({ typ, ustawienia, onZapisz, disabled }: Props) {
       setFPaidBy("Firma");
       setModal({ dataUrl, odczyt });
     } catch (error) {
+      if (onCompanyScan) { onCompanyScan(null, file); return; }
       alert(error instanceof Error ? error.message : "Nie udało się odczytać zdjęcia. Spróbuj ponownie lub dodaj koszt ręcznie.");
     } finally {
       setBusy(false);
@@ -127,6 +128,7 @@ export function SkanParagonu({ typ, ustawienia, onZapisz, disabled }: Props) {
   }
 
   async function zapisz() {
+    if (!onZapisz) return;
     const kwota = parseFloat(fKwota.replace(",", "."));
     if (!isFinite(kwota) || kwota <= 0) {
       alert("Podaj kwotę brutto.");

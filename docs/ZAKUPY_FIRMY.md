@@ -1,0 +1,11 @@
+# Zakupy i leasing
+
+Menu główne → Koszty → Zakupy. Nowy zakup jest kosztem firmy, niezależnie od płatnika. Edycja starszego zakupu zachowuje jego przypisanie. Przepisanie dawnej miesięcznej raty zastępuje ją dokumentem, zamiast dodawać drugi koszt.
+
+Formularz działa na kopii roboczej. Ręczne wprowadzenie, aparat i galeria prowadzą do tego samego przycisku **Zapisz**. Odczyt zdjęcia jest opcjonalny. Potwierdzenie pojawia się po zapisie z kontrolą wersji. Anulowanie nie zmienia rozliczeń. Zamknięty miesiąc jest tylko do odczytu.
+
+Podgląd korzysta z `rozbijWpis`, tak jak rozliczenie podatkowe. Wydatek brutto wpływa na wynik gotówkowy. VAT do odliczenia i koszt do podatku dochodowego zależą od dokumentu i ustawień odliczenia, nie od płatnika. Koszt do dochodowego to kwota pomniejszająca dochód, nie sam podatek.
+
+Płatność firmy jest poza saldem 50/50. Prywatną płatność Artura lub Damiana można oznaczyć do rozliczenia ze wspólnikiem. Oznaczenie inwestycji zmienia sposób prezentacji wyniku, nie odlicza podatku drugi raz.
+
+Testy: `npm test`, `npm run test:financial-reports`, scenariusze Playwright w `scripts/test-admin-workspace-ui.cjs` z opcjami `--cost-entry-only` oraz `--company-payer-only`.

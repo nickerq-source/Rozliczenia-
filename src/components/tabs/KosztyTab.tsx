@@ -50,6 +50,7 @@ import { buildFuelStats, FuelStatsRow } from "@/lib/fuel-stats";
 import { fuelStatusLabel } from "@/lib/fuel-calculations";
 import { DEFAULT_FUEL_VEHICLE } from "@/lib/recalculate-fuel-chain";
 import { scanReceiptDataUrl } from "@/lib/receipt-scan-client";
+import { fileToZalacznik, imageToCompressedDataUrl } from "@/lib/purchase-attachments";
 import {
   nazwaSkrotDnia,
   MIESIACE_ZAKRESU,
@@ -74,9 +75,7 @@ import {
 import { currentDayReport } from "@/lib/day-confirmation";
 import type { Approval } from "@/lib/driver-approval";
 import { logChange } from "@/lib/audit";
-import { purchaseOwner } from "@/lib/driver-costs";
 import { expensePurpose } from "@/lib/investments";
-import { DRIVER_NAMES } from "@/lib/admin-navigation";
 import { SkanParagonu } from "../SkanParagonu";
 import { Rozliczenie5050Panel } from "../Rozliczenie5050Panel";
 import { ZalacznikPreview } from "../ZalacznikPreview";
@@ -419,55 +418,6 @@ function VatMiniInfo({
   );
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error("Nie udało się odczytać pliku"));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function imageToCompressedDataUrl(file: File): Promise<string> {
-  const raw = await readFileAsDataUrl(file);
-  if (!file.type.startsWith("image/")) return raw;
-
-  const img = new Image();
-  img.src = raw;
-  await new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve();
-    img.onerror = () => reject(new Error("Nie udało się przetworzyć zdjęcia"));
-  });
-
-  const maxSide = 1400;
-  const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(img.width * scale));
-  canvas.height = Math.max(1, Math.round(img.height * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return raw;
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.74);
-}
-
-async function fileToZalacznik(file: File, typ: KosztZalacznik["typ"]): Promise<KosztZalacznik> {
-  const dataUrl = await imageToCompressedDataUrl(file);
-  const res = await fetch("/api/attachments", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ image: dataUrl }),
-  });
-  if (!res.ok) throw new Error("Nie udało się wgrać załącznika");
-  const { path } = (await res.json()) as { path: string };
-  return {
-    id: uuidv4(),
-    typ,
-    nazwa: file.name,
-    mime: file.type || "image/jpeg",
-    storagePath: path,
-    createdAt: new Date().toISOString(),
-  };
-}
 
 function DokumentyKosztu({
   wpis,
@@ -1737,22 +1687,6 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
     </fieldset>;
   }
 
-  function renderPurchaseOwner(k: WpisInnegoKosztu) {
-    const owner = purchaseOwner(k, vehicles);
-    return <label className="flex flex-wrap items-center gap-2 text-xs font-semibold text-dim">Dotyczy
-      <select className="min-h-11 rounded-lg border border-line bg-input px-3 text-sm text-ink"
-        value={owner} onChange={e => {
-          const next = e.target.value;
-          if (next !== "firma" && next !== "zenia" && next !== "rafal") return;
-          updateInny(k.id, { companyExpense: next === "firma" ? true : undefined, driverId: next === "firma" ? undefined : next });
-          logChange({ workspaceId: token, userName, action: "koszt_przypisanie", entity: "cost", entityId: k.id,
-            oldValue: { owner }, newValue: { owner: next }, description: `Zmieniono przypisanie kosztu: ${k.nazwa || "zakup"}.` });
-        }}>
-        <option value="firma">Firma (bez kierowcy)</option>
-        <option value="zenia">{DRIVER_NAMES.zenia}</option><option value="rafal">{DRIVER_NAMES.rafal}</option>
-      </select>
-    </label>;
-  }
 
   // ─── PŁATNIK / 50/50 (wspólne dla tankowania i innych kosztów) ───────────────
   function patchKoszt(typ: "tankowanie" | "inne", id: string, patch: Partial<KosztVatInfo>) {
@@ -2786,7 +2720,6 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                 </div>
               </div>
 
-              {!driverProfile && renderPurchaseOwner(k)}
               {!driverProfile && renderExpensePurpose(k)}
               {/* Kategoria + ostrzeżenia + zatwierdzanie AI */}
               <div className="grid grid-cols-1 gap-1.5">
@@ -2976,7 +2909,6 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
                   </div>
                 </div>
 
-                {!driverProfile && renderPurchaseOwner(k)}
                 {!driverProfile && renderExpensePurpose(k)}
                 <textarea
                   value={k.opis ?? ""}
