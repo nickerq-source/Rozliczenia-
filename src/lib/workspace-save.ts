@@ -1,5 +1,6 @@
 import { isDeepStrictEqual as equal } from "node:util";
 import { preserveOwnerTransfers } from "./owner-transfers";
+import { invoiceDate } from "./invoice-settlement";
 import { validLeaveBook } from "./rafal-leave";
 import { finalizePeriodLocks } from "./closed-periods";
 import { domyslneDaneMiesiaca } from "./business-logic";
@@ -105,6 +106,9 @@ export function prepareWorkspaceSave(current: WorkspaceData, proposed: Workspace
     const month = Number(key) as MiesiącId;
     const history = current.miesiace[month]?.partnerClearings;
     const next = candidate.miesiace[month];
+    if (next?.leasingPaymentDate !== undefined && next.leasingPaymentDate !== "" &&
+        (typeof next.leasingPaymentDate !== "string" || !invoiceDate(next.leasingPaymentDate)))
+      throw new WorkspaceSaveError("Podaj poprawną datę płatności leasingu.");
     if (history?.length && !next) throw new WorkspaceSaveError("Nie można usunąć miesiąca z rozliczeniem wspólników.");
     if (!next || (!history && !("partnerClearings" in next))) continue;
     const copy = { ...next };

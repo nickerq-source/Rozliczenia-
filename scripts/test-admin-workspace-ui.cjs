@@ -113,17 +113,56 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
         console.log('PASS report lease disclosure and logistics labels at width '+width);
         continue;
       }
+      if (process.argv.includes('--lease-edit-only')) {
+        const {domyslneDaneMiesiaca} = require('../src/lib/business-logic.ts');
+        state.miesiace[8] = {...domyslneDaneMiesiaca(8),leasing:2300,inneKoszty:[{id:'separate-fee',nazwa:'Opłata leasingowa',
+          koszt:123,kategoria:'leasing',companyExpense:true,data:'2026-08-01',documentStatus:'faktura',hasInvoice:true}]};
+        state.miesiace[12]=domyslneDaneMiesiaca(12);
+        const dec=JSON.parse(JSON.stringify(state.miesiace[12]));
+        await page.goto(base.replace('miesiac=11','miesiac=8') + '&menu=firma&zakladka=koszty');
+        const legacy=page.getByRole('region',{name:'Miesięczna rata leasingu'});
+        const open=()=>legacy.getByRole('button',{name:'Edytuj ratę',exact:true}).click();
+        await open();
+        await legacy.getByLabel('Kwota raty (zł)').fill('2 615,80');
+        await legacy.getByLabel('Data płatności').fill('2026-12-25');
+        failNext=true;
+        const commit=legacy.getByRole('button',{name:'Zapisz zmiany'});
+        await commit.click(); await legacy.getByRole('alert').waitFor();
+        assert.equal(state.miesiace[8].leasing,2300);
+        await commit.click(); await page.getByText('Zapisano zmiany raty.').waitFor(); await page.reload();
+        await legacy.getByText('Data płatności: 25.12.2026').waitFor();
+        assert.equal(state.miesiace[8].leasing,2615.8); assert.equal(state.miesiace[8].inneKoszty.length,1);
+        await open(); await legacy.getByLabel('Kwota raty (zł)').fill('999'); await legacy.getByRole('button',{name:'Anuluj'}).click();
+        assert.equal(state.miesiace[8].leasing,2615.8);
+        const fee=page.getByRole('button',{name:'Edytuj ratę: Opłata leasingowa'});
+        await fee.click();
+        const form=page.getByRole('form',{name:'Formularz kosztu firmy'});
+        await form.getByLabel('Data płatności',{exact:true}).fill('2026-12-25');
+        await form.getByLabel('Kwota brutto',{exact:true}).fill('246');
+        await form.getByRole('button',{name:'Zapisz zmiany'}).click();
+        await page.getByText('Zapisano koszt.',{exact:true}).waitFor(); await page.reload(); await fee.click();
+        assert.equal(await form.getByLabel('Data płatności').inputValue(),'2026-12-25');
+        await form.getByText('VAT do odliczenia',{exact:true}).locator('..').getByText(formatZl(46)).waitFor();
+        assert.equal(state.miesiace[8].inneKoszty.length,1); assert.equal(state.miesiace[8].inneKoszty[0].id,'separate-fee');
+        assert.equal(state.miesiace[8].inneKoszty[0].koszt,246);
+        assert.equal(state.miesiace[8].leasing,2615.8);
+        assert.deepEqual(state.miesiace[12],dec);
+        assert.equal(writes.length,2);
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        assert.deepEqual(errors,[]); await page.close();
+        console.log('PASS editing existing August leases without duplicates at width '+width); continue;
+      }
       if (process.argv.includes('--company-payer-only')) {
         state.miesiace[11].inneKoszty = [{id:'lease-legacy-flag', data:'2026-11-02', nazwa:'Wpłata początkowa',
           companyExpense:true, kategoria:'leasing', koszt:40000, paidBy:'Firma', includeInSplit:true, settleWithCompany:true,
           hasInvoice:true, amountMode:'brutto', vatRate:'0.23', vatDeductionPercent:100, vatDeductible:true}];
         await page.goto(base + '&menu=firma&zakladka=koszty');
         const openLease = async () => {
-          await page.getByRole('button',{name:'Szczegóły: Wpłata początkowa'}).click();
+          await page.getByRole('button',{name:'Edytuj ratę: Wpłata początkowa'}).click();
           await page.getByText('Płatnik, odliczenia i szczegóły',{exact:true}).click();
         };
         const saveReload = async () => {
-          await page.getByRole('button',{name:'Zapisz',exact:true}).click();
+          await page.getByRole('button',{name:'Zapisz zmiany',exact:true}).click();
           await page.getByText('Zapisano koszt.',{exact:true}).waitFor();
           await page.reload();
         };

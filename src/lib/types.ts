@@ -411,6 +411,7 @@ export interface DaneMiesiaca {
   tankowanie: WpisTankowania[];
   inneKoszty: WpisInnegoKosztu[];
   leasing: number; // legacy: stara miesięczna rata; nowe raty zapisujemy w inneKoszty jako kategoria "leasing"
+  leasingPaymentDate?: string; // Data płatności dawnej raty; nie wyznacza miesiąca rozliczenia.
   wyplata?: WyplataInfo;
   zamkniety?: MonthLock;
   zgloszenia?: ZgloszenieDnia[]; // weryfikacje dni przez kierowcę

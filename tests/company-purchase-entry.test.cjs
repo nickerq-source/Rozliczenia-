@@ -45,3 +45,44 @@ test("Zwykły zakup firmy nie zastępuje dawnej raty; przepisanie raty nie dublu
   assert.equal(purchaseOwner(replacement.inneKoszty[0]),"zenia");
   assert.equal(old.leasing,2300);
 });
+test("Rata miesięczna: poprawienie daty nie tworzy dokumentu ani nie zmienia podatków",()=>{
+  const workspace=structuredClone(previewFixture), old={...workspace.miesiace[11],leasing:2300,inneKoszty:[]};
+  const due=month=>podatkiMiesiaca({...workspace,miesiace:{...workspace.miesiace,11:month}},11);
+  const edit={kind:"legacy",original:2300,amount:2300,paymentDate:"2026-12-25"};
+  const dated=applyPurchaseChange(old,11,edit);
+  assert.deepEqual(due(dated),due(old));
+  assert.equal(dated.leasingPaymentDate,"2026-12-25");
+  assert.throws(()=>applyPurchaseChange(dated,11,edit),/zmieniła/);
+  const corrected=applyPurchaseChange(dated,11,{...edit,originalDate:dated.leasingPaymentDate,amount:2615.8});
+  assert.equal(corrected.inneKoszty.length,0);
+  assert.equal(obliczKosztLeasingu(corrected),2615.8);
+  assert.throws(()=>applyPurchaseChange(old,11,{...edit,paymentDate:"2026-02-31"}),/datę/);
+  assert.throws(()=>applyPurchaseChange({...old,zamkniety:{locked:true}},11,edit),/zamknięty/);
+  const convert={kind:"save",entry:{...entry,kategoria:"leasing",data:corrected.leasingPaymentDate,koszt:2615.8},replaceLegacy:2615.8};
+  assert.throws(()=>applyPurchaseChange(corrected,11,convert),/zmieniła/);
+  const converted=applyPurchaseChange(corrected,11,{...convert,originalLegacyDate:corrected.leasingPaymentDate});
+  assert.equal(converted.leasingPaymentDate,undefined);
+  assert.equal(converted.inneKoszty[0].data,"2026-12-25"); assert.equal(obliczKosztLeasingu(converted),2615.8);
+});
+test("Leasing z dokumentem: grudniowa data nie przenosi sierpniowej raty ani nie zmienia jej właściciela",()=>{
+  const original={...entry,kategoria:"leasing",data:"",driverId:"rafal",leasingMonth:"2026-08"};
+  const old={...month(),inneKoszty:[original]};
+  for (const date of ["","2026-08-25","2026-12-25"]) {
+    const next=applyPurchaseChange(old,8,{kind:"save",original,entry:{...original,data:date,koszt:2615.8}});
+    assert.deepEqual(next.inneKoszty,[{...original,data:date,koszt:2615.8,companyExpense:undefined}]);
+    assert.equal(rozbijWpis(next.inneKoszty[0]).vatDoOdliczenia,489.13);
+  }
+  assert.throws(()=>applyPurchaseChange(old,8,{kind:"save",original,entry:{...original,data:"2026-02-30"}}),/datę/);
+});
+test("Zapis serwerowy zachowuje datę raty i odrzuca błędną datę lub zmianę zamkniętego miesiąca",()=>{
+  const {prepareWorkspaceSave}=require("../src/lib/workspace-save.ts");
+  const current=structuredClone(previewFixture);
+  const edited=structuredClone(current);
+  edited.miesiace[11].leasingPaymentDate="2026-12-25";
+  assert.equal(prepareWorkspaceSave(current,edited,"test").miesiace[11].leasingPaymentDate,"2026-12-25");
+  edited.miesiace[11].leasingPaymentDate="2026-02-31";
+  assert.throws(()=>prepareWorkspaceSave(current,edited,"test"),/datę/);
+  current.miesiace[11].zamkniety={locked:true};
+  edited.miesiace[11].zamkniety={locked:true}; edited.miesiace[11].leasingPaymentDate="2026-12-25";
+  assert.throws(()=>prepareWorkspaceSave(current,edited,"test"),/zamknięty/);
+});

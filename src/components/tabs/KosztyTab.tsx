@@ -1755,7 +1755,7 @@ export function KosztyTab({ miesiac, dane, onUpdate, token, userName, ustawienia
         ...prev.inneKoszty,
         {
           id: uuidv4(),
-          data: "",
+          data: replaceLegacy ? prev.leasingPaymentDate ?? "" : "",
           nazwa: `Leasing ${leasingMonth}`,
           ...(replaceLegacy ? { driverId: "zenia" as const } : { companyExpense: true as const }),
           koszt: kwotaStartowa,

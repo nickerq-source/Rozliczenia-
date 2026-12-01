@@ -8,12 +8,12 @@ import { expensePurpose } from "@/lib/investments";
 import { kategoryzujLokalnie, dobierzVatLokalnie } from "@/lib/categorize";
 import { formatZl } from "@/lib/business-logic";
 import { fileToZalacznik } from "@/lib/purchase-attachments";
-import { invoiceDate } from "@/lib/invoice-settlement";
-import { parsePurchaseAmount, type PurchaseChange } from "@/lib/company-purchase-entry";
+import { POLSKIE_MIESIACE } from "@/lib/dates";
+import { parsePurchaseAmount, purchaseDateError, type PurchaseChange } from "@/lib/company-purchase-entry";
 import { ZalacznikPreview } from "../ZalacznikPreview";
 import { IconCheck, IconPaperclip, IconTrash } from "../ui/icons";
 
-export type PurchaseDraft = { initial: Purchase; original?: Purchase; replaceLegacy?: number; file?: File; warning?: string };
+export type PurchaseDraft = { initial: Purchase; original?: Purchase; replaceLegacy?: number; originalLegacyDate?: string; file?: File; warning?: string };
 const input = "mt-1 block min-h-11 w-full min-w-0 rounded-md border border-line bg-input px-3 text-base text-ink";
 const label = "block min-w-0 text-xs font-medium text-dim";
 const action = "min-h-11 rounded-md border border-line px-3 text-sm font-semibold";
@@ -45,9 +45,10 @@ export function CompanyPurchaseEditor({ draft, settings, month, otherLeaseMonths
   }
   async function submit() {
     if (busy || readonly) return;
-    if (!entry.nazwa.trim() || amount === null || amount === 0 || !invoiceDate(entry.data) || (!entry.data.startsWith(prefix + "-") && entry.data !== draft.original?.data)) {
-      setError("Podaj nazwę, datę zakupu w wybranym miesiącu i niezerową kwotę z dokładnością do grosza."); return;
-    }
+    if (!entry.nazwa.trim()) { setError("Podaj nazwę pozycji."); return; }
+    if (amount === null || amount === 0) { setError("Podaj niezerową kwotę z dokładnością do grosza."); return; }
+    const invalidDate = purchaseDateError(entry, month, draft.original);
+    if (invalidDate) { setError(invalidDate); return; }
     setBusy(true); setError("");
     try {
       let attachments = [...(entry.zalaczniki ?? [])];
@@ -57,7 +58,7 @@ export function CompanyPurchaseEditor({ draft, settings, month, otherLeaseMonths
         patch({ zalaczniki: attachments });
         setFiles(old => old.filter(f => f !== file));
       }
-      await save({ kind: "save", original: draft.original, replaceLegacy: draft.replaceLegacy,
+      await save({ kind: "save", original: draft.original, replaceLegacy: draft.replaceLegacy, originalLegacyDate: draft.originalLegacyDate,
         entry: { ...entry, koszt: amount, ...(attachments.length || entry.zalaczniki ? {zalaczniki: attachments} : {}) } });
       close();
     } catch (e) { setError(e instanceof Error ? e.message : "Nie zapisano kosztu. Spróbuj ponownie."); }
@@ -78,7 +79,8 @@ export function CompanyPurchaseEditor({ draft, settings, month, otherLeaseMonths
     } catch { setError("Brak sugestii. Sprawdź kategorię i VAT na dokumencie."); } finally {setBusy(false);}
   }
   return <form aria-label="Formularz kosztu firmy" onSubmit={e=>{ e.preventDefault(); void submit(); }} className="space-y-3">
-    <h3 className="font-bold">{draft.original ? "Szczegóły zakupu" : draft.replaceLegacy !== undefined ? "Zamiana kwoty leasingu na wpis" : "Nowy koszt firmy"}</h3>
+    <h3 className="font-bold">{draft.replaceLegacy !== undefined ? "Zamiana kwoty leasingu na wpis" : category === "leasing" ? (draft.original ? "Rata leasingu" : "Nowa pozycja leasingu") : draft.original ? "Szczegóły zakupu" : "Nowy koszt firmy"}</h3>
+    {category === "leasing" && <p className="text-sm text-dim">Rozliczenie: {POLSKIE_MIESIACE[month]} 2026. Data płatności może być z innego miesiąca.</p>}
     {draft.warning && <p className="text-sm text-amber-brand">{draft.warning}</p>}
     <fieldset disabled={busy || readonly} className="min-w-0 space-y-3">
       <label className={label}>Nazwa zakupu<input className={input} value={entry.nazwa} onChange={e=>patch({nazwa:e.target.value})}
@@ -88,7 +90,7 @@ export function CompanyPurchaseEditor({ draft, settings, month, otherLeaseMonths
         } }} placeholder="np. Tuleje do auta" required /></label>
       <div className="grid grid-cols-2 gap-3">
         <label className={label}>Kwota {mode}<input className={input} inputMode="decimal" value={raw} onChange={e=>setRaw(e.target.value)} placeholder="0,00" required /></label>
-        <label className={label}>Data zakupu<input className={input} type="date" value={entry.data} onChange={e=>patch({data:e.target.value})} required /></label>
+        <label className={label}>{category === "leasing" ? "Data płatności" : "Data zakupu"}<input className={input} type="date" value={entry.data} onChange={e=>patch({data:e.target.value})} required={category !== "leasing"} /></label>
         <label className={label}>Stawka VAT<select aria-label="Stawka VAT" className={input} value={rate} onChange={e=>patch({vatRate:e.target.value as VatRate, vatZrodlo:"manual"})}>
           {rates.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
         <label className={label}>Dokument<select aria-label="Dokument" className={input} value={doc.status} onChange={e=>patch({documentStatus:e.target.value as DocumentStatus,hasInvoice:e.target.value!=="brak"})}>
@@ -129,7 +131,7 @@ export function CompanyPurchaseEditor({ draft, settings, month, otherLeaseMonths
     </dl>
     {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     <div className="flex items-center gap-2">
-      {!readonly && <button type="submit" disabled={busy} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md bg-amber-brand px-3 font-bold text-amber-ink"><IconCheck size={17}/>{busy?"Przetwarzanie…":"Zapisz"}</button>}
+      {!readonly && <button type="submit" disabled={busy} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-md bg-amber-brand px-3 font-bold text-amber-ink"><IconCheck size={17}/>{busy?"Przetwarzanie…":draft.original && category === "leasing" ? "Zapisz zmiany" : "Zapisz"}</button>}
       <button className={action} type="button" disabled={busy} onClick={cancel}>{readonly?"Zamknij":"Anuluj"}</button>
     </div>
   </form>;

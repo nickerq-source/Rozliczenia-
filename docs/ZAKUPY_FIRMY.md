@@ -2,6 +2,8 @@
 
 Menu główne → Koszty → Zakupy. Nowy zakup jest kosztem firmy, niezależnie od płatnika. Edycja starszego zakupu zachowuje jego przypisanie. Przepisanie dawnej miesięcznej raty zastępuje ją dokumentem, zamiast dodawać drugi koszt.
 
+**Edycja leasingu:** kliknij „Edytuj ratę” przy właściwej kwocie i „Zapisz zmiany”. Dotyczy też dawnej miesięcznej raty bez dokumentu. Data płatności jest opcjonalna i może być z innego miesiąca. Kwota pozostaje w wybranym miesiącu rozliczenia; data nie przenosi kosztu ani VAT. „Dodaj osobną ratę” służy wyłącznie do kolejnej opłaty.
+
 Formularz działa na kopii roboczej. Ręczne wprowadzenie, aparat i galeria prowadzą do tego samego przycisku **Zapisz**. Odczyt zdjęcia jest opcjonalny. Potwierdzenie pojawia się po zapisie z kontrolą wersji. Anulowanie nie zmienia rozliczeń. Zamknięty miesiąc jest tylko do odczytu.
 
 Podgląd korzysta z `rozbijWpis`, tak jak rozliczenie podatkowe. Wydatek brutto wpływa na wynik gotówkowy. VAT do odliczenia i koszt do podatku dochodowego zależą od dokumentu i ustawień odliczenia, nie od płatnika. Koszt do dochodowego to kwota pomniejszająca dochód, nie sam podatek.
