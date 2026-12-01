@@ -36,6 +36,16 @@ test("Edycja nie przenosi historycznych wpisów i nie nadpisuje nowszej wersji",
   assert.throws(()=>applyPurchaseChange(old,11,{kind:"save",original,entry:{...original,data:"2026-08-01"}}),/datę/);
   assert.equal(parsePurchaseAmount("59,001"),null);
 });
+test("Starszy zakup bez daty: korekta kwoty nie wymusza dzisiejszej daty ani nowego wpisu",()=>{
+  const original={...entry,data:"",koszt:59}, old={...month(),inneKoszty:[original]};
+  const change={kind:"save",original,entry:{...original,koszt:123}};
+  const next=applyPurchaseChange(old,8,change);
+  assert.equal(next.inneKoszty.length,1); assert.equal(next.inneKoszty[0].id,original.id);
+  assert.equal(next.inneKoszty[0].data,""); assert.equal(next.inneKoszty[0].koszt,123);
+  assert.throws(()=>applyPurchaseChange({...old,inneKoszty:[]},8,{kind:"save",entry:change.entry}),/datę/);
+  const dated={...original,data:"2026-08-25"};
+  assert.throws(()=>applyPurchaseChange({...old,inneKoszty:[dated]},8,{...change,original:dated}),/datę/);
+});
 test("Zwykły zakup firmy nie zastępuje dawnej raty; przepisanie raty nie dubluje wydatku",()=>{
   const old={...month(),leasing:2300,inneKoszty:[]}, lease={...entry,kategoria:"leasing",koszt:2300};
   const addition=applyPurchaseChange(old,11,{kind:"save",entry:lease});

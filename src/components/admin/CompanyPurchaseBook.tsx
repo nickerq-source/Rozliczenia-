@@ -56,9 +56,13 @@ export function CompanyPurchaseBook({ month, data, settings, save, token, userNa
     setProblem(""); setNotice("");
     await save(month, change);
     const item = change.kind==="legacy" ? undefined : change.kind==="remove" ? change.original : change.entry;
-    const message = change.kind==="remove" ? "Usunięto koszt" : "Zapisano koszt";
+    const edited = change.kind === "save" ? change.original : undefined;
+    const message = change.kind==="remove" ? "Usunięto koszt" : edited && edited.kategoria !== "leasing" ? "Zapisano zmiany kosztu" : "Zapisano koszt";
+    const dateChange = edited && item && edited.data !== item.data ? ` Data: ${edited.data || "brak"} → ${item.data || "brak"}.` : "";
+    const gross = item ? formatZl(rozbijWpis(item,settings).brutto) : "";
+    const previousGross = edited ? formatZl(rozbijWpis(edited,settings).brutto) : gross;
     logChange({workspaceId:token,userName,entity:"cost",entityId:item?.id,action:change.kind==="remove"?"koszt_usuniety":"koszt_zapisany",
-      description:item ? message+": "+item.nazwa+", "+formatZl(rozbijWpis(item,settings).brutto) : change.kind==="legacy" ? `Rata leasingu ${period}: ${formatZl(change.original)} → ${formatZl(change.amount)}. Data płatności: ${change.originalDate || "brak"} → ${change.paymentDate || "brak"}.` : message});
+      description:item ? message+": "+item.nazwa+", "+(previousGross === gross ? gross : previousGross+" → "+gross)+dateChange : change.kind==="legacy" ? `Rata leasingu ${period}: ${formatZl(change.original)} → ${formatZl(change.amount)}. Data płatności: ${change.originalDate || "brak"} → ${change.paymentDate || "brak"}.` : message});
     setNotice(change.kind==="legacy"?"Zapisano zmiany raty.":message+".");
   }
   async function outside(change: PurchaseChange) {
@@ -84,12 +88,13 @@ export function CompanyPurchaseBook({ month, data, settings, save, token, userNa
       {!rows.length && <p className="py-4 text-sm text-dim">Brak wpisów za ten miesiąc.</p>}
       <ul className="divide-y divide-line">{rows.slice(0,limit).map(r=>{
         const values = rozbijWpis(r,settings), share = byId.get(r.id);
+        const action = locked ? "Szczegóły" : r.kategoria === "leasing" ? "Edytuj ratę" : "Edytuj koszt";
         return <li key={r.id} className="py-1">
           <div className="flex items-center gap-1">
-            <button type="button" disabled={busy} onClick={()=>open({initial:r,original:r})} aria-label={(r.kategoria==="leasing" && !locked ? "Edytuj ratę: " : "Szczegóły: ")+(r.nazwa||"Koszt bez nazwy")} className="grid min-h-12 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 py-2 text-left">
+            <button type="button" disabled={busy} onClick={()=>open({initial:r,original:r})} aria-label={action+": "+(r.nazwa||"Koszt bez nazwy")} className="grid min-h-12 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 py-2 text-left">
               <span className="min-w-0"><span className="block break-words text-sm font-semibold">{r.nazwa||"Koszt bez nazwy"}</span>
                 <span className="text-xs text-dim">{r.data?r.data.split("-").reverse().join("."):"Brak daty"} · {expensePurpose(r)==="investment"?"Inwestycja":r.kategoria==="leasing"?"Leasing":"Zakup"}</span></span>
-              <span className="shrink-0 text-sm font-bold tabular-nums">{formatZl(values.brutto)}</span>{r.kategoria==="leasing" && !locked ? <span className="text-xs font-bold text-amber-brand">Edytuj ratę</span> : <IconChevronDown size={14}/>}</button>
+              <span className="shrink-0 text-sm font-bold tabular-nums">{formatZl(values.brutto)}</span>{!locked ? <span className="text-xs font-bold text-amber-brand">{action}</span> : <IconChevronDown size={14}/>}</button>
             {!locked && <button type="button" disabled={busy} title="Usuń koszt" aria-label={"Usuń koszt: "+r.nazwa} className="min-h-11 px-2 text-dim hover:text-red-300" onClick={()=>{if(window.confirm("Usunąć koszt „"+r.nazwa+"” na "+formatZl(values.brutto)+"?"))void outside({kind:"remove",original:r});}}><IconTrash size={15}/></button>}
           </div>
           {share && (r.paidBy==="Artur" || r.paidBy==="Damian") && <p className="pb-1 text-xs text-dim">Udział {r.paidBy==="Artur"?"Damiana: "+formatZl(share.damian):"Artura: "+formatZl(share.artur)}</p>}

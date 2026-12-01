@@ -16,8 +16,11 @@ export function purchaseDateError(entry: Purchase, month: MiesiącId, original?:
   if (entry.kategoria === "leasing") {
     return entry.data && !invoiceDate(entry.data) ? "Podaj poprawną datę płatności." : null;
   }
-  if (!invoiceDate(entry.data) || (!entry.data.startsWith(`2026-${String(month).padStart(2, "0")}-`) && entry.data !== original?.data))
-    return "Podaj datę zakupu w wybranym miesiącu.";
+  if (!entry.data && original && !original.data && original.kategoria !== "leasing") return null;
+  if (!invoiceDate(entry.data)) return "Podaj poprawną datę zakupu.";
+  const period = `2026-${String(month).padStart(2, "0")}`;
+  if (!entry.data.startsWith(period + "-") && entry.data !== original?.data)
+    return `Wybrany miesiąc rozliczenia: ${String(month).padStart(2, "0")}.2026. Podaj datę zakupu z tego miesiąca, a nie dzisiejszą datę. Jeśli dokument dotyczy innego miesiąca, wybierz go w menu.`;
   return null;
 }
 

@@ -2,6 +2,8 @@
 
 Menu główne → Koszty → Zakupy. Nowy zakup jest kosztem firmy, niezależnie od płatnika. Edycja starszego zakupu zachowuje jego przypisanie. Przepisanie dawnej miesięcznej raty zastępuje ją dokumentem, zamiast dodawać drugi koszt.
 
+**Edycja kosztu:** w miesiącu zakupu wybierz przy istniejącym wpisie „Edytuj koszt”, popraw kwotę lub datę z dokumentu i wybierz „Zapisz zmiany”. Na przykład w grudniu możesz poprawić sierpień: wpis, VAT i koszt do podatku dochodowego pozostają w sierpniu. Sam dzień wykonania poprawki nie jest datą zakupu. Starszy wpis bez daty można poprawić kwotowo bez dopisywania fikcyjnej daty.
+
 **Edycja leasingu:** kliknij „Edytuj ratę” przy właściwej kwocie i „Zapisz zmiany”. Dotyczy też dawnej miesięcznej raty bez dokumentu. Data płatności jest opcjonalna i może być z innego miesiąca. Kwota pozostaje w wybranym miesiącu rozliczenia; data nie przenosi kosztu ani VAT. „Dodaj osobną ratę” służy wyłącznie do kolejnej opłaty.
 
 Formularz działa na kopii roboczej. Ręczne wprowadzenie, aparat i galeria prowadzą do tego samego przycisku **Zapisz**. Odczyt zdjęcia jest opcjonalny. Potwierdzenie pojawia się po zapisie z kontrolą wersji. Anulowanie nie zmienia rozliczeń. Zamknięty miesiąc jest tylko do odczytu.
@@ -10,4 +12,4 @@ Podgląd korzysta z `rozbijWpis`, tak jak rozliczenie podatkowe. Wydatek brutto 
 
 Płatność firmy jest poza saldem 50/50. Prywatną płatność Artura lub Damiana można oznaczyć do rozliczenia ze wspólnikiem. Oznaczenie inwestycji zmienia sposób prezentacji wyniku, nie odlicza podatku drugi raz.
 
-Testy: `npm test`, `npm run test:financial-reports`, scenariusze Playwright w `scripts/test-admin-workspace-ui.cjs` z opcjami `--cost-entry-only` oraz `--company-payer-only`.
+Testy: `npm test`, `npm run test:financial-reports`, scenariusze Playwright w `scripts/test-admin-workspace-ui.cjs` z opcjami `--cost-entry-only`, `--cost-edit-only`, `--lease-edit-only` oraz `--company-payer-only`.

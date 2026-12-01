@@ -113,6 +113,46 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
         console.log('PASS report lease disclosure and logistics labels at width '+width);
         continue;
       }
+      if (process.argv.includes('--cost-edit-only')) {
+        const {domyslneDaneMiesiaca} = require('../src/lib/business-logic.ts');
+        await page.clock.setFixedTime(new Date('2026-12-01T12:00:00Z'));
+        state.miesiace[8]=domyslneDaneMiesiaca(8);
+        state.miesiace[12]=domyslneDaneMiesiaca(12);
+        const december=JSON.parse(JSON.stringify(state.miesiace[12]));
+        const original={id:'saved-purchase',nazwa:'Tuleje',data:'2026-08-18',koszt:59,driverId:'zenia',paidBy:'Artur',
+          documentStatus:'faktura',hasInvoice:true,amountMode:'brutto',vatRate:'0.23',vatDeductionPercent:100,vatDeductible:true,invoiceNumber:'FV-01'};
+        state.miesiace[8].inneKoszty=[original];
+        const before=podatkiMiesiaca(state,8);
+        await page.goto(base.replace('miesiac=11','miesiac=8')+'&menu=firma&zakladka=koszty');
+        const open=()=>page.getByRole('button',{name:'Edytuj koszt: Tuleje'}).click();
+        const form=page.getByRole('form',{name:'Formularz kosztu firmy'});
+        await open(); await form.getByRole('heading',{name:'Edycja kosztu'}).waitFor();
+        assert.equal(await form.getByLabel('Data zakupu').inputValue(),'2026-08-18');
+        await form.getByLabel('Kwota brutto',{exact:true}).fill('123,00');
+        await form.getByLabel('Data zakupu').fill('2026-12-01');
+        await form.getByRole('button',{name:'Zapisz zmiany'}).click();
+        await form.getByRole('alert').filter({hasText:'08.2026'}).waitFor();
+        assert.equal(writes.length,0);
+        await form.getByLabel('Data zakupu').fill('2026-08-25');
+        await form.getByText('VAT do odliczenia',{exact:true}).locator('..').getByText(formatZl(23)).waitFor();
+        await form.getByText('Koszt do podatku dochodowego',{exact:true}).locator('..').getByText(formatZl(100)).waitFor();
+        await form.getByRole('button',{name:'Zapisz zmiany'}).click();
+        await page.getByText('Zapisano zmiany kosztu.',{exact:true}).waitFor(); await page.reload(); await open();
+        assert.equal(await form.getByLabel('Data zakupu').inputValue(),'2026-08-25');
+        assert.equal(await form.getByLabel('Kwota brutto').inputValue(),'123');
+        assert.deepEqual(state.miesiace[8].inneKoszty,[{...original,data:'2026-08-25',koszt:123}]);
+        const after=podatkiMiesiaca(state,8);
+        assert.equal(Math.round((after.vatNaliczony-before.vatNaliczony)*100),1197);
+        assert.equal(Math.round((after.kosztyPodatkowe-before.kosztyPodatkowe)*100),5203);
+        state.miesiace[8].zamkniety={locked:true}; await page.reload();
+        await page.getByRole('button',{name:'Szczegóły: Tuleje'}).click();
+        assert.equal(await form.getByRole('button',{name:'Zapisz zmiany'}).count(),0);
+        assert.equal(await form.getByLabel('Kwota brutto').isDisabled(),true);
+        assert.deepEqual(state.miesiace[12],december);
+        assert.equal(writes.length,1); assert.deepEqual(errors,[]);
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        await page.close(); console.log('PASS editing August in December without posting to December at width '+width); continue;
+      }
       if (process.argv.includes('--lease-edit-only')) {
         const {domyslneDaneMiesiaca} = require('../src/lib/business-logic.ts');
         state.miesiace[8] = {...domyslneDaneMiesiaca(8),leasing:2300,inneKoszty:[{id:'separate-fee',nazwa:'Opłata leasingowa',
@@ -302,7 +342,7 @@ const runtime = require('next/dist/compiled/webpack/webpack'); runtime.init();
         await save.click();
         await page.getByText('Zapisano koszt.',{exact:true}).waitFor();
         await page.reload();
-        await page.getByRole('button',{name:'Szczegóły: Zakup testowy firma'}).waitFor();
+        await page.getByRole('button',{name:'Edytuj koszt: Zakup testowy firma'}).waitFor();
         const posted=state.miesiace[11].inneKoszty.filter(k=>k.nazwa==='Zakup testowy firma');
         assert.equal(writes.length,1); assert.equal(posted.length,1);
         assert.equal(posted[0].companyExpense,true); assert.equal(posted[0].driverId,undefined);
